@@ -1,0 +1,791 @@
+/* Carnet de vol — stockage dans le Google Drive de chaque utilisateur.
+ *
+ * Données (dans le Drive de l'utilisateur, dossier « Carnet de vol ») :
+ *   carnet-de-vol.json            toutes les données (format documenté ci-dessous)
+ *   Carnet de vol – NOM.pdf       sauvegarde lisible, régénérée à chaque modification
+ *   Licences et certificats/      fichiers des documents
+ *   Archives importées/           images des pages de carnet lues
+ *   Sauvegardes/                  copie quotidienne du JSON (30 jours)
+ *
+ * Format carnet-de-vol.json : { format:'carnet-de-vol', version:1, settings:{}, flights:[], review:[],
+ *   reports:[], documents:[], imports:[], deleted:{flights:[],review:[],documents:[]} }
+ * L'appli n'utilise que la permission « drive.file » : elle ne voit que ce qu'elle a créé.
+ */
+var CONFIG = window.CARNET_CONFIG || {};
+var DATA_VERSION = 1;
+var DATA_FILE = 'carnet-de-vol.json';
+var ROOT_NAME = CONFIG.channel === 'beta' ? 'Carnet de vol (bêta)' : 'Carnet de vol';
+var SCOPE = 'https://www.googleapis.com/auth/drive.file';
+var DAPI = 'https://www.googleapis.com/drive/v3/';
+var UAPI = 'https://www.googleapis.com/upload/drive/v3/';
+var FOLDER_MIME = 'application/vnd.google-apps.folder';
+
+var AUTH = { client: null, token: '', exp: 0, waiting: [] };
+var DRV = { root: null, data: null, dataVersion: '', docs: null, archives: null, backups: null, pdf: null, user: null };
+var STORE = null;
+var SAVE_CHAIN = Promise.resolve();
+
+/* ---------------------------------------------------------------- Connexion Google */
+function loadGis() {
+  if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+  return new Promise(function (ok, ko) {
+    var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = function () { ok(); }; s.onerror = function () { ko(new Error('Connexion à Google impossible (réseau ?)')); };
+    document.head.appendChild(s);
+  });
+}
+function initAuth() {
+  return loadGis().then(function () {
+    AUTH.client = google.accounts.oauth2.initTokenClient({
+      client_id: CONFIG.clientId, scope: SCOPE,
+      callback: function (r) {
+        var w = AUTH.waiting; AUTH.waiting = [];
+        if (r && r.access_token) {
+          AUTH.token = r.access_token; AUTH.exp = Date.now() + (Number(r.expires_in || 3600) - 120) * 1000;
+          try { sessionStorage.setItem('cdv_tok', JSON.stringify({ t: AUTH.token, e: AUTH.exp })); } catch (e) {}
+          try { localStorage.setItem('cdv_signed', '1'); } catch (e) {}
+          w.forEach(function (p) { p.ok(); });
+        } else w.forEach(function (p) { p.ko(new Error((r && (r.error_description || r.error)) || 'connexion refusée')); });
+      },
+      error_callback: function (e) {
+        var w = AUTH.waiting; AUTH.waiting = [];
+        w.forEach(function (p) { p.ko(new Error(e && e.type === 'popup_closed' ? 'Fenêtre de connexion fermée' : 'Connexion impossible' + (e && e.type ? ' (' + e.type + ')' : ''))); });
+      }
+    });
+    try { var t = JSON.parse(sessionStorage.getItem('cdv_tok') || 'null'); if (t && t.e > Date.now()) { AUTH.token = t.t; AUTH.exp = t.e; } } catch (e) {}
+  });
+}
+/** Demande un jeton. interactive=false : tentative silencieuse (peut échouer, l'appli affiche alors un bouton). */
+function signIn(interactive) {
+  return new Promise(function (ok, ko) {
+    AUTH.waiting.push({ ok: ok, ko: ko });
+    try { AUTH.client.requestAccessToken({ prompt: interactive ? '' : 'none' }); }
+    catch (e) { AUTH.waiting = []; ko(e); }
+  });
+}
+function signedInBefore() { try { return localStorage.getItem('cdv_signed') === '1'; } catch (e) { return false; } }
+function signOut() {
+  try { if (AUTH.token) google.accounts.oauth2.revoke(AUTH.token, function () {}); } catch (e) {}
+  AUTH.token = ''; AUTH.exp = 0;
+  try { sessionStorage.removeItem('cdv_tok'); localStorage.removeItem('cdv_signed'); } catch (e) {}
+  location.reload();
+}
+function needToken() {
+  if (AUTH.token && Date.now() < AUTH.exp) return Promise.resolve();
+  return signIn(false).catch(function () { return askReconnect(); });
+}
+/** Le jeton Google dure 1 h : si la reconnexion silencieuse échoue, on demande un clic (exigé par les navigateurs). */
+function askReconnect() {
+  return new Promise(function (ok, ko) {
+    var box = document.getElementById('reauth');
+    box.classList.remove('hidden');
+    document.getElementById('reauthBtn').onclick = function () {
+      signIn(true).then(function () { box.classList.add('hidden'); ok(); }).catch(function (e) { toast(e.message, 4000); });
+    };
+  });
+}
+
+/* ---------------------------------------------------------------- Appels Drive */
+function dfetch(url, opt, retried) {
+  opt = opt || {};
+  return needToken().then(function () {
+    var h = opt.headers || {}; h.Authorization = 'Bearer ' + AUTH.token;
+    opt.headers = h;
+    return fetch(url, opt);
+  }).then(function (r) {
+    if (r.status === 401 && !retried) { AUTH.token = ''; AUTH.exp = 0; return dfetch(url, opt, true); }
+    if ((r.status === 429 || r.status >= 500) && (retried || 0) < 3) {
+      return new Promise(function (w) { setTimeout(w, 1500 * ((retried || 0) + 1)); }).then(function () { return dfetch(url, opt, (retried || 0) + 1); });
+    }
+    if (!r.ok) return r.text().then(function (t) {
+      var m = t; try { m = JSON.parse(t).error.message; } catch (e) {}
+      throw new Error('Google Drive : ' + m + ' (' + r.status + ')');
+    });
+    return r;
+  });
+}
+function djson(url, opt) { return dfetch(url, opt).then(function (r) { return r.status === 204 ? null : r.json(); }); }
+function qEsc(s) { return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+function findFiles(q, fields) {
+  return djson(DAPI + 'files?spaces=drive&pageSize=100&orderBy=createdTime&q=' + encodeURIComponent(q + ' and trashed=false') +
+    '&fields=' + encodeURIComponent('files(' + (fields || 'id,name,mimeType,modifiedTime,version,webViewLink,parents') + ')'))
+    .then(function (r) { return r.files || []; });
+}
+function getMeta(id, fields) { return djson(DAPI + 'files/' + id + '?fields=' + encodeURIComponent(fields || 'id,name,trashed,version,modifiedTime,webViewLink,parents')); }
+function createFolder(name, parent) {
+  return djson(DAPI + 'files?fields=id,name,webViewLink', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name, mimeType: FOLDER_MIME, parents: parent ? [parent] : undefined }) });
+}
+function ensureFolder(name, parent) {
+  return findFiles("name='" + qEsc(name) + "' and mimeType='" + FOLDER_MIME + "'" + (parent ? " and '" + parent + "' in parents" : ''))
+    .then(function (l) { return l[0] || createFolder(name, parent); });
+}
+function uploadNew(name, mime, blob, parent) {
+  var form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify({ name: name, mimeType: mime, parents: [parent] })], { type: 'application/json' }));
+  form.append('file', blob);
+  return djson(UAPI + 'files?uploadType=multipart&fields=id,name,mimeType,version,webViewLink', { method: 'POST', body: form });
+}
+function uploadReplace(id, mime, blob) {
+  return djson(UAPI + 'files/' + id + '?uploadType=media&fields=id,version,webViewLink', { method: 'PATCH', headers: { 'Content-Type': mime }, body: blob });
+}
+function trashFile(id) {
+  return djson(DAPI + 'files/' + id + '?fields=id', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) })
+    .catch(function () {});
+}
+function readText(id) { return dfetch(DAPI + 'files/' + id + '?alt=media').then(function (r) { return r.text(); }); }
+function readBlob(id) { return dfetch(DAPI + 'files/' + id + '?alt=media').then(function (r) { return r.blob(); }); }
+function blobToDataUrl(b) { return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.readAsDataURL(b); }); }
+function b64ToBlob(b64, mime) { var bin = atob(b64), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: mime }); }
+function dataUrlToBlob(u) { var m = String(u).match(/^data:([^;]+);base64,(.*)$/); return m ? b64ToBlob(m[2], m[1]) : null; }
+function uuid() { return (crypto.randomUUID ? crypto.randomUUID() : 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2)); }
+function nowIso() { return new Date().toISOString(); }
+function todayParis() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function stampFr() { var d = new Date(); return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+
+/* ---------------------------------------------------------------- Ouverture du carnet */
+function emptyStore() {
+  return { format: 'carnet-de-vol', version: DATA_VERSION, created: nowIso(), settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+    flights: [], review: [], reports: [], documents: [], imports: [], deleted: { flights: [], review: [], documents: [] }, pdf: { id: '', url: '', date: '' } };
+}
+function normalizeStore(s) {
+  var e = emptyStore();
+  for (var k in e) if (s[k] === undefined) s[k] = e[k];
+  for (var k2 in DEFAULT_SETTINGS) if (s.settings[k2] === undefined) s.settings[k2] = DEFAULT_SETTINGS[k2];
+  ['flights', 'review', 'documents'].forEach(function (k3) { if (!s.deleted[k3]) s.deleted[k3] = []; });
+  return s;
+}
+/** Migrations du format (une fonction par version). Une copie de sécurité est faite avant. */
+var MIGRATIONS = {
+  // 2: function (s) { ...; return s; }
+};
+function openCarnet(onStep) {
+  onStep = onStep || function () {};
+  onStep('Recherche de ton carnet dans ton Drive…');
+  return djson(DAPI + 'about?fields=user(displayName,emailAddress)').then(function (a) { DRV.user = a.user; })
+    // Le carnet = le fichier de données rangé DANS le dossier de ce canal (stable ou bêta), où qu'il soit dans le Drive.
+    .then(function () { return findFiles("name='" + qEsc(ROOT_NAME) + "' and mimeType='" + FOLDER_MIME + "'", 'id,name,webViewLink'); })
+    .then(function (folders) {
+      var found = null, seq = Promise.resolve();
+      folders.forEach(function (fo) {
+        seq = seq.then(function () {
+          if (found) return;
+          return findFiles("name='" + qEsc(DATA_FILE) + "' and '" + fo.id + "' in parents", 'id,name,version,modifiedTime,parents')
+            .then(function (l) { if (l.length) found = { folder: fo, data: l[0] }; });
+        });
+      });
+      return seq.then(function () { return { folders: folders, found: found }; });
+    })
+    .then(function (r) {
+      if (r.found) {
+        DRV.root = r.found.folder; DRV.data = r.found.data;
+        onStep('Lecture du carnet…');
+        return readText(DRV.data.id).then(function (txt) { STORE = normalizeStore(JSON.parse(txt)); DRV.dataVersion = String(DRV.data.version); return false; });
+      }
+      onStep('Création de ton carnet dans ton Drive…');
+      return Promise.resolve(r.folders[0] || createFolder(ROOT_NAME))
+        .then(function (f) { DRV.root = f; return CONFIG.channel === 'beta' ? copyFromStable() : null; })
+        .then(function (copy) {
+          STORE = copy || emptyStore();
+          if (!STORE.settings.name && DRV.user) STORE.settings.name = DRV.user.displayName || '';
+          return uploadNew(DATA_FILE, 'application/json', new Blob([JSON.stringify(STORE)], { type: 'application/json' }), DRV.root.id);
+        })
+        .then(function (f) { DRV.data = f; DRV.dataVersion = String(f.version); return true; });
+    })
+    .then(function (isNew) {
+      if (STORE.format !== 'carnet-de-vol') throw new Error('Fichier ' + DATA_FILE + ' non reconnu.');
+      if (STORE.version > DATA_VERSION) throw new Error('Ton carnet a été enregistré par une version plus récente de l\'appli. Recharge la page.');
+      var mig = Promise.resolve();
+      if (STORE.version < DATA_VERSION) {
+        mig = snapshot('avant-mise-a-jour-v' + STORE.version).then(function () {
+          for (var v = STORE.version + 1; v <= DATA_VERSION; v++) { if (MIGRATIONS[v]) STORE = MIGRATIONS[v](STORE); STORE.version = v; }
+          return persist();
+        });
+      }
+      return mig.then(function () { return isNew ? null : dailySnapshot(); }).catch(function (e) { console.warn('sauvegarde quotidienne', e); });
+    });
+}
+/** Bêta : au premier lancement, on part d'une COPIE des données de la version stable (jamais modifiées). */
+function copyFromStable() {
+  return findFiles("name='Carnet de vol' and mimeType='" + FOLDER_MIME + "'", 'id').then(function (l) {
+    if (!l.length) return null;
+    return findFiles("name='" + qEsc(DATA_FILE) + "' and '" + l[0].id + "' in parents", 'id').then(function (f) {
+      if (!f.length) return null;
+      return readText(f[0].id).then(function (t) { var s = normalizeStore(JSON.parse(t)); s.pdf = { id: '', url: '', date: '' }; return s; });
+    });
+  }).catch(function () { return null; });
+}
+function subFolder(key, name) {
+  if (DRV[key]) return Promise.resolve(DRV[key]);
+  return ensureFolder(name, DRV.root.id).then(function (f) { DRV[key] = f; return f; });
+}
+function snapshot(label) {
+  return subFolder('backups', 'Sauvegardes').then(function (f) {
+    return uploadNew('carnet-de-vol-' + label + '.json', 'application/json', new Blob([JSON.stringify(STORE)], { type: 'application/json' }), f.id);
+  });
+}
+function dailySnapshot() {
+  var name = 'carnet-de-vol-' + todayParis() + '.json';
+  return subFolder('backups', 'Sauvegardes').then(function (f) {
+    return findFiles("'" + f.id + "' in parents", 'id,name').then(function (l) {
+      if (l.some(function (x) { return x.name === name; })) return;
+      var daily = l.filter(function (x) { return /^carnet-de-vol-\d{4}-\d\d-\d\d\.json$/.test(x.name); }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+      var drop = daily.slice(0, Math.max(0, daily.length - 29));
+      return uploadNew(name, 'application/json', new Blob([JSON.stringify(STORE)], { type: 'application/json' }), f.id)
+        .then(function () { return Promise.all(drop.map(function (x) { return trashFile(x.id); })); });
+    });
+  });
+}
+
+/* ---------------------------------------------------------------- Enregistrement (avec fusion si un autre appareil a écrit) */
+function mergeList(a, b, dead) {
+  var m = {}, out = [];
+  (a || []).concat(b || []).forEach(function (x) {
+    var k = x.id || x.pageId; if (!k || dead[k]) return;
+    if (!m[k] || String(x.updated || '') > String(m[k].updated || '')) m[k] = x;
+  });
+  for (var k in m) out.push(m[k]);
+  return out;
+}
+function mergeStores(remote, local) {
+  remote = normalizeStore(remote);
+  var s = JSON.parse(JSON.stringify(local));
+  ['flights', 'review', 'documents'].forEach(function (k) {
+    var deadList = (remote.deleted[k] || []).concat(local.deleted[k] || []), dead = {};
+    deadList.forEach(function (id) { dead[id] = 1; });
+    s.deleted[k] = Object.keys(dead).slice(-5000);
+    s[k] = mergeList(remote[k], local[k], dead);
+  });
+  s.imports = mergeList(remote.imports, local.imports, {});
+  return s;
+}
+function persist() {
+  var job = SAVE_CHAIN.then(function () {
+    return getMeta(DRV.data.id, 'id,version,trashed').then(function (meta) {
+      if (meta.trashed) throw new Error('Le fichier ' + DATA_FILE + ' est dans la corbeille de ton Drive : restaure-le.');
+      if (String(meta.version) !== DRV.dataVersion) {
+        return readText(DRV.data.id).then(function (t) { STORE = mergeStores(JSON.parse(t), STORE); });
+      }
+    }).then(function () {
+      STORE.saved = nowIso();
+      return uploadReplace(DRV.data.id, 'application/json', new Blob([JSON.stringify(STORE)], { type: 'application/json' }));
+    }).then(function (r) { DRV.dataVersion = String(r.version); });
+  });
+  SAVE_CHAIN = job.catch(function () {});
+  return job;
+}
+function tomb(kind, id) { STORE.deleted[kind].push(id); }
+
+/* ---------------------------------------------------------------- « Serveur » local (mêmes fonctions que la version Apps Script) */
+function syncVsv() { if (typeof VSV_IFR !== 'undefined') VSV_IFR = !(STORE && STORE.settings && STORE.settings.vsvIfr === false); }
+function publicData() {
+  syncVsv();
+  var s = JSON.parse(JSON.stringify(STORE.settings));
+  s.hasKey = !!s.geminiKey; delete s.geminiKey;
+  return {
+    flights: STORE.flights, review: STORE.review, reports: STORE.reports, documents: STORE.documents,
+    settings: s, pdf: STORE.pdf || {}, ssUrl: '',
+    backup: { custom: false, name: DRV.root ? DRV.root.name : ROOT_NAME, url: DRV.root ? DRV.root.webViewLink : '', warn: '' },
+    docsFolder: { name: 'Licences et certificats', url: DRV.docs ? DRV.docs.webViewLink : '' },
+    user: DRV.user, channel: CONFIG.channel || 'stable'
+  };
+}
+function readerSettings() { return { threshold: Number(STORE.settings.threshold) || 0.8, pilotName: STORE.settings.name, picSelf: STORE.settings.picSelf || 'SELF', instrAsPic: !!STORE.settings.instrAsPic }; }
+
+var SERVER = {
+  getData: function () { return publicData(); },
+  saveFlight: function (f) {
+    var reviewId = f.reviewId; delete f.reviewId;
+    f.id = f.id || uuid(); f.updated = nowIso();
+    var i = STORE.flights.findIndex(function (x) { return x.id === f.id; });
+    if (i >= 0) STORE.flights[i] = f; else STORE.flights.push(f);
+    if (reviewId) { STORE.review = STORE.review.filter(function (x) { return x.id !== reviewId; }); tomb('review', reviewId); }
+    return persist().then(publicData);
+  },
+  deleteFlight: function (id) {
+    STORE.flights = STORE.flights.filter(function (x) { return x.id !== id; }); tomb('flights', id);
+    return persist().then(publicData);
+  },
+  saveSettings: function (s) {
+    if (s.geminiKey !== undefined) { var k = String(s.geminiKey || '').trim(); if (k) STORE.settings.geminiKey = k; delete s.geminiKey; }
+    for (var k2 in s) STORE.settings[k2] = s[k2];
+    return persist().then(publicData);
+  },
+  saveReports: function (rows) { STORE.reports = rows; return persist().then(publicData); },
+  validateReview: function (ids) {
+    var now = nowIso();
+    STORE.review = STORE.review.filter(function (r) {
+      if (ids.indexOf(r.id) < 0) return true;
+      r.updated = now; r.doubts = r.doubts ? 'validé : ' + r.doubts : ''; STORE.flights.push(r); return false;
+    });
+    return persist().then(publicData);
+  },
+  rejectReview: function (ids) {
+    STORE.review = STORE.review.filter(function (r) { return ids.indexOf(r.id) < 0; });
+    ids.forEach(function (id) { tomb('review', id); });
+    return persist().then(publicData);
+  },
+  getPageImage: function (id) { return readBlob(id).then(blobToDataUrl); },
+  getReaderConfig: function () {
+    return { key: STORE.settings.geminiKey || '', model: STORE.settings.model || DEFAULT_SETTINGS.model, fallbacks: MODEL_FALLBACKS,
+      prompt: READER_PROMPT, reviewPrompt: REVIEW_PROMPT, schema: READER_SCHEMA, docPrompt: DOC_PROMPT, docSchema: DOC_SCHEMA,
+      threshold: Number(STORE.settings.threshold) || 0.8, name: STORE.settings.name };
+  },
+  importStatus: function (ids) {
+    var out = {};
+    STORE.imports.forEach(function (r) { if ((r.status === 'ok' || r.status === 'ignorée') && ids.indexOf(r.pageId) >= 0) out[r.pageId] = r.status; });
+    return out;
+  },
+  importLog: function (limit) { return STORE.imports.slice(-1 * (limit || 200)).reverse(); },
+  geminiServer: function () { return { status: 0, text: 'Appel à l\'IA impossible depuis ce navigateur (réseau ou bloqueur).' }; },
+  dryRun: function (p) {
+    var o = readerSettings();
+    return summarize_(processExtraction_(p.extraction || {}, { lastDate: p.ctx.lastDate || '', defaultYear: p.ctx.defaultYear || '', today: todayParis(),
+      threshold: o.threshold, pilotName: o.pilotName, picSelf: o.picSelf, instrAsPic: o.instrAsPic, existing: [], src: {} }));
+  },
+  ingestPage: function (p) {
+    if (SERVER.importStatus([p.pageId])[p.pageId]) return { status: 'déjà importée', added: 0, review: 0, dupes: 0, rows: [] };
+    var save = p.image ? subFolder('archives', 'Archives importées').then(function (f) {
+      var b = dataUrlToBlob(p.image); if (!b) return '';
+      var ext = (b.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+      return uploadNew(String(p.fileName || 'page').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[\\\/:*?"<>|]+/g, '_').slice(0, 80) + (p.pageNo ? ' - p' + p.pageNo : '') + '.' + ext, b.type, b, f.id)
+        .then(function (r) { return r.id; });
+    }).catch(function () { return ''; }) : Promise.resolve('');
+    return save.then(function (imgId) {
+      var o = readerSettings();
+      var res = processExtraction_(p.extraction || {}, { lastDate: (p.ctx && p.ctx.lastDate) || '', defaultYear: (p.ctx && p.ctx.defaultYear) || '',
+        today: todayParis(), threshold: o.threshold, pilotName: o.pilotName, picSelf: o.picSelf, instrAsPic: o.instrAsPic,
+        existing: STORE.flights.concat(STORE.review), src: { img: imgId, file: p.fileName || '', page: p.pageNo || '' } });
+      var now = nowIso();
+      res.toAdd.forEach(function (f) { f.id = uuid(); f.updated = now; STORE.flights.push(f); });
+      res.toReview.forEach(function (f) { f.id = uuid(); f.updated = now; STORE.review.push(f); });
+      (p.extraPageIds || []).forEach(function (x) { STORE.imports.push({ pageId: x, when: stampFr(), file: p.fileName || '', page: String(p.extraPageNo || ''), status: 'ok', read: 0, added: 0, review: 0, dupes: 0, img: '', message: 'fusionnée avec la page ' + (p.pageNo || ''), updated: now }); });
+      STORE.imports.push({ pageId: p.pageId, when: stampFr(), file: p.fileName || '', page: String(p.pageNo || ''), status: res.status, read: res.read,
+        added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes, img: imgId, message: res.message, updated: now });
+      return persist().then(function () {
+        return { status: res.status, added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes, rows: res.report, lastDate: res.lastDate, message: res.message, totalCheck: res.totalCheck || '' };
+      });
+    });
+  },
+  logImportError: function (pageId, fileName, pageNo, message) {
+    STORE.imports.push({ pageId: pageId, when: stampFr(), file: fileName || '', page: String(pageNo || ''), status: 'erreur', read: 0, added: 0, review: 0, dupes: 0, img: '', message: String(message || '').slice(0, 300), updated: nowIso() });
+    return persist().then(function () { return true; });
+  },
+  setBackupFolder: function () { throw new Error('Pour ranger ton carnet ailleurs, déplace simplement le dossier « ' + ROOT_NAME + ' » dans ton Google Drive : l\'appli le retrouve toute seule.'); },
+  saveDocument: function (doc, uploads, removed) {
+    if (!doc || !doc.title) throw new Error('Donne un nom au document.');
+    var files = []; try { files = JSON.parse(doc.files || '[]'); } catch (e) {}
+    var rm = Promise.all((removed || []).map(function (id) { files = files.filter(function (f) { return f.id !== id; }); return trashFile(id); }));
+    return rm.then(function () { return (uploads && uploads.length) ? subFolder('docs', 'Licences et certificats') : null; }).then(function (folder) {
+      var seq = Promise.resolve();
+      (uploads || []).forEach(function (u) {
+        seq = seq.then(function () {
+          var name = docFileName(doc, u.mime, files.length + 1);
+          return uploadNew(name, u.mime, b64ToBlob(u.b64, u.mime), folder.id).then(function (r) { files.push({ id: r.id, name: name, mime: u.mime, url: r.webViewLink || '' }); });
+        });
+      });
+      return seq;
+    }).then(function () {
+      doc.files = JSON.stringify(files); doc.id = doc.id || uuid(); doc.updated = nowIso();
+      var i = STORE.documents.findIndex(function (d) { return d.id === doc.id; });
+      if (i >= 0) STORE.documents[i] = doc; else STORE.documents.push(doc);
+      return persist().then(publicData);
+    });
+  },
+  deleteDocument: function (id) {
+    var d = STORE.documents.filter(function (x) { return x.id === id; })[0];
+    var files = []; try { files = JSON.parse((d && d.files) || '[]'); } catch (e) {}
+    return Promise.all(files.map(function (f) { return trashFile(f.id); })).then(function () {
+      STORE.documents = STORE.documents.filter(function (x) { return x.id !== id; }); tomb('documents', id);
+      return persist().then(publicData);
+    });
+  },
+  getDocThumb: function (fileId) {
+    return getMeta(fileId, 'id,mimeType,size').then(function (m) {
+      if (!/^image\/(jpeg|png|webp|gif)$/.test(m.mimeType) || Number(m.size) > 6e6) return '';
+      return readBlob(fileId).then(blobToDataUrl);
+    }).catch(function () { return ''; });
+  },
+  backupPdf: function () {
+    return makePdf(publicData()).then(function (blob) {
+      var name = 'Carnet de vol – ' + (STORE.settings.name || 'pilote') + '.pdf';
+      var p = STORE.pdf && STORE.pdf.id ? getMeta(STORE.pdf.id, 'id,trashed,name').then(function (m) { return m.trashed ? null : m; }).catch(function () { return null; }) : Promise.resolve(null);
+      // Nouveau PDF d'abord, puis l'ancien part à la corbeille : il y a toujours un PDF à jour dans le Drive.
+      return p.then(function (old) {
+        return uploadNew(name, 'application/pdf', blob, DRV.root.id).then(function (r) {
+          var gone = [];
+          if (old) gone.push(old.id);
+          return findFiles("'" + DRV.root.id + "' in parents and mimeType='application/pdf'", 'id,name').then(function (l) {
+            l.forEach(function (x) { if (x.id !== r.id && /^Carnet de vol – .*\.pdf$/.test(x.name) && gone.indexOf(x.id) < 0) gone.push(x.id); });
+            return Promise.all(gone.map(trashFile));
+          }).then(function () { return r; });
+        });
+      }).then(function (r) {
+        STORE.pdf = { id: r.id, url: r.webViewLink || (STORE.pdf && STORE.pdf.url) || '', date: stampFr() };
+        return persist().then(function () { return { url: STORE.pdf.url, date: STORE.pdf.date, folder: DRV.root.name, warn: '' }; });
+      });
+    });
+  },
+  importOldVersion: function (rows) {
+    var n = { flights: 0, review: 0, documents: 0, reports: 0, skipped: 0 };
+    var has = {}; STORE.flights.concat(STORE.review).forEach(function (f) { has[f.id] = 1; });
+    (rows.flights || []).forEach(function (f) { if (has[f.id]) { n.skipped++; return; } STORE.flights.push(f); n.flights++; });
+    (rows.review || []).forEach(function (f) { if (has[f.id]) { n.skipped++; return; } STORE.review.push(f); n.review++; });
+    var hasDoc = {}; STORE.documents.forEach(function (d) { hasDoc[d.id] = 1; });
+    (rows.documents || []).forEach(function (d) { if (!hasDoc[d.id]) { STORE.documents.push(d); n.documents++; } });
+    if ((rows.reports || []).length && !STORE.reports.length) { STORE.reports = rows.reports; n.reports = rows.reports.length; }
+    return persist().then(function () { var d = publicData(); d.importResult = n; return d; });
+  }
+};
+
+function docFileName(doc, mime, n) {
+  var LABELS = { licence: 'Licence', qualif: 'Qualification', medical: 'Certificat médical', fcl055: 'Compétence linguistique FCL.055', autre: 'Autre document' };
+  var ext = ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/heif': 'heif', 'image/webp': 'webp' })[mime] || 'bin';
+  var cat = LABELS[doc.cat] || 'Document', w = cat.split(' ')[0].toLowerCase();
+  var base = [String(doc.title || '').toLowerCase().indexOf(w) >= 0 ? '' : cat, doc.title, doc.number ? 'n° ' + doc.number : '', doc.expiry ? 'exp ' + doc.expiry : '']
+    .filter(Boolean).join(' - ').replace(/[\\\/:*?"<>|]+/g, '_').slice(0, 120);
+  return base + (n > 1 ? ' (' + n + ')' : '') + '.' + ext;
+}
+
+/* ---------------------------------------------------------------- Import de l'ancienne version (fichier Excel de la base Google Sheet) */
+var XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+function readOldWorkbook(file) {
+  return loadScriptOnce(XLSX_URL, 'XLSX').then(function () { return file.arrayBuffer(); }).then(function (buf) {
+    var wb = XLSX.read(buf, { type: 'array', cellDates: false, raw: true });
+    var sheet = function (n) { var ws = wb.Sheets[n]; return ws ? XLSX.utils.sheet_to_json(ws, { defval: '', raw: false }) : []; };
+    var NUM = ['total', 'ldgDay', 'ldgNight', 'night', 'ifr', 'pic', 'copi', 'dual', 'instr', 'xc', 'actInst', 'simInst', 'appNo', 'drops', 'conf'];
+    var row = function (r) { var o = {}; for (var k in r) { if (!k || /^__/.test(k)) continue; o[k] = NUM.indexOf(k) >= 0 ? (Number(r[k]) || 0) : String(r[k]); } o.id = o.id || uuid(); o.updated = o.updated || nowIso(); return o; };
+    var flights = sheet('Vols').filter(function (r) { return r.id || r.date; }).map(row);
+    var review = sheet('À vérifier').filter(function (r) { return r.id || r.date; }).map(row);
+    var documents = sheet('Documents').filter(function (r) { return r.id && r.title; }).map(function (r) { var o = {}; for (var k in r) o[k] = String(r[k]); o.updated = o.updated || nowIso(); return o; });
+    var reports = sheet('Reports').filter(function (r) { return r.type && String(r.type).indexOf('↑') !== 0; }).map(function (r) {
+      var o = { type: String(r.type).trim(), cat: String(r.cat || 'SE').trim() };
+      ['total', 'night', 'ifr', 'pic', 'copi', 'dual', 'instr', 'fstd'].forEach(function (k) { o[k] = parseHM_(r[k]); });
+      o.ldgDay = Number(r.ldgDay) || 0; o.ldgNight = Number(r.ldgNight) || 0; return o;
+    });
+    if (!flights.length && !review.length && !reports.length && !documents.length) throw new Error('Aucun onglet « Vols » reconnu dans ce fichier. Télécharge bien la feuille « Carnet de vol – base de données » au format Excel.');
+    return { flights: flights, review: review, documents: documents, reports: reports };
+  });
+}
+var SCRIPT_CACHE = {};
+function loadScriptOnce(src, globalName) {
+  if (globalName && window[globalName]) return Promise.resolve();
+  if (!SCRIPT_CACHE[src]) SCRIPT_CACHE[src] = new Promise(function (ok, ko) {
+    var s = document.createElement('script'); s.src = src; s.onload = function () { ok(); };
+    s.onerror = function () { delete SCRIPT_CACHE[src]; ko(new Error('chargement impossible : ' + src)); }; document.head.appendChild(s);
+  });
+  return SCRIPT_CACHE[src];
+}
+
+/* ---------------------------------------------------------------- PDF de sauvegarde (format EASA, mise en page propre à l'appli, généré dans le navigateur) */
+var JSPDF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+var AUTOTABLE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js';
+function pdfText(s) { return String(s == null ? '' : s).replace(/[^\x20-\x7E -ÿ–—’€]/g, ''); }
+/* ===== PDF : couverture, récapitulatif, puis doubles pages au format EASA (charte graphique propre à l'appli) ===== */
+var PDFC = {
+  leather: [19, 35, 61], leather2: [27, 47, 79], gold: [226, 160, 82], goldLight: [246, 216, 176],
+  paper: [239, 244, 248], shade: [221, 231, 240], shade2: [205, 219, 232], line: [92, 122, 156], ink: [19, 35, 61], red: [178, 52, 40]
+};
+function pdfFill(doc, c) { doc.setFillColor(c[0], c[1], c[2]); }
+function pdfDraw(doc, c) { doc.setDrawColor(c[0], c[1], c[2]); }
+function pdfInk(doc, c) { doc.setTextColor(c[0], c[1], c[2]); }
+function hSplit(min) { min = Math.round(Number(min) || 0); if (!min) return ['', '']; return [String(Math.floor(min / 60)), ('0' + (min % 60)).slice(-2)]; }
+function hSplit0(min) { var s = hSplit(min); return s[0] ? s : ['0', '00']; }
+
+/* Logo de l'appli (fichier logo-amber-1400.png du site), chargé une fois puis incrusté dans le PDF. */
+var LOGO_DATA = null;
+function loadLogo() {
+  if (LOGO_DATA !== null) return Promise.resolve(LOGO_DATA);
+  return fetch('logo-amber-1400.png').then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(blobToDataUrl)
+    .then(function (u) { return new Promise(function (ok) { var im = new Image(); im.onload = function () { LOGO_DATA = { url: u, ratio: im.naturalWidth / im.naturalHeight }; ok(LOGO_DATA); }; im.onerror = function () { LOGO_DATA = false; ok(false); }; im.src = u; }); })
+    .catch(function () { LOGO_DATA = false; return false; });
+}
+function pdfEmblem(doc, cx, cy, widthMm) {
+  if (!LOGO_DATA) return;
+  var w = widthMm, h = w / LOGO_DATA.ratio;
+  doc.addImage(LOGO_DATA.url, 'PNG', cx - w / 2, cy - h / 2, w, h, 'logo', 'FAST');
+}
+
+function pdfCover(doc, data, flights) {
+  pdfFill(doc, PDFC.leather); doc.rect(0, 0, 297, 210, 'F');
+  // grain du cuir
+  pdfFill(doc, PDFC.leather2);
+  for (var i = 0; i < 260; i++) { var x = (i * 73.13) % 297, y = (i * 41.7) % 210; doc.circle(x, y, 0.35 + (i % 3) * 0.15, 'F'); }
+  pdfDraw(doc, PDFC.gold); doc.setLineWidth(1.2); doc.rect(12, 12, 273, 186);
+  doc.setLineWidth(0.35); doc.rect(15, 15, 267, 180);
+  // filets d'angle
+  [[15, 15, 1, 1], [282, 15, -1, 1], [15, 195, 1, -1], [282, 195, -1, -1]].forEach(function (c) {
+    doc.line(c[0] + c[2] * 4, c[1] + c[3] * 4, c[0] + c[2] * 14, c[1] + c[3] * 4); doc.line(c[0] + c[2] * 4, c[1] + c[3] * 4, c[0] + c[2] * 4, c[1] + c[3] * 14);
+  });
+  pdfEmblem(doc, 148.5, 68, 120);
+  pdfInk(doc, PDFC.gold); doc.setFont('times', 'bold'); doc.setFontSize(40);
+  doc.text(pdfText(String(CONFIG.brand || 'Carnet de vol').toUpperCase()), 148.5, 104, { align: 'center' });
+  doc.setFontSize(14); doc.setFont('helvetica', 'normal'); doc.text('P I L O T   L O G B O O K   ·   E A S A', 148.5, 116, { align: 'center' });
+  doc.setLineWidth(0.5); doc.line(108, 124, 189, 124);
+  doc.setFont('times', 'bold'); doc.setFontSize(20); pdfInk(doc, PDFC.goldLight);
+  doc.text(pdfText(data.settings.name || ''), 148.5, 140, { align: 'center' });
+  var d0 = flights.length ? flights[0].date : '', d1 = flights.length ? flights[flights.length - 1].date : '';
+  doc.setFont('times', 'normal'); doc.setFontSize(11);
+  if (d0) doc.text('Vols du ' + dmy4(d0) + ' au ' + dmy4(d1), 148.5, 150, { align: 'center' });
+  var st = data.settings || {}, info = [];
+  if (st.address) info.push(String(st.address).replace(/\s*\n\s*/g, ', '));
+  if (st.licence) info.push('Licence n° ' + st.licence);
+  if (info.length) { doc.setFontSize(10); doc.text(pdfText(info.join('   ·   ')), 148.5, 158, { align: 'center', maxWidth: 230 }); }
+  doc.setFontSize(9); pdfInk(doc, PDFC.gold);
+  doc.text('Sauvegarde générée le ' + stampFr() + ' — données conservées dans le Google Drive du pilote', 148.5, 186, { align: 'center' });
+}
+function dmy4(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+
+function pdfPaper(doc, single) {
+  pdfFill(doc, [250, 251, 252]); doc.rect(0, 0, 297, 210, 'F');
+  pdfFill(doc, PDFC.paper); doc.rect(5, 5, 287, 200, 'F');
+  if (single) return;
+  // pli central (reliure)
+  [[0.0, [208, 220, 232]], [1.2, [219, 229, 239]], [2.4, [229, 237, 244]]].forEach(function (g) {
+    pdfFill(doc, g[1]); doc.rect(148.5 - 3.6 + g[0], 5, 7.2 - 2 * g[0], 200, 'F');
+  });
+  pdfDraw(doc, [170, 190, 210]); doc.setLineWidth(0.2); doc.line(148.5, 5, 148.5, 205);
+}
+
+function pdfSummary(doc, data, flights, grand, byType) {
+  var SECU = !!(data && data.settings && data.settings.secuCiv);
+  doc.addPage(); pdfPaper(doc, true);
+  pdfInk(doc, PDFC.ink); doc.setFont('times', 'bold'); doc.setFontSize(16);
+  doc.text('RÉCAPITULATIF DES HEURES — SUMMARY OF FLIGHT TIME', 148.5, 16, { align: 'center' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+  doc.text(pdfText(data.settings.name || '') + ' — situation au ' + dmy4(todayParis()) + ' (reports du carnet précédent inclus)' +
+    ((data.review || []).length ? ' — ' + data.review.length + ' ligne(s) importée(s) en attente de vérification, non comptées' : ''), 148.5, 22, { align: 'center' });
+  var st = { theme: 'grid', styles: { fontSize: 8, cellPadding: 1.3, lineColor: PDFC.line, lineWidth: 0.15, textColor: PDFC.ink, halign: 'center', fillColor: PDFC.paper },
+    headStyles: { fillColor: PDFC.shade, textColor: PDFC.ink, fontStyle: 'bold', fontSize: 7 }, alternateRowStyles: { fillColor: [229, 237, 245] }, margin: { left: 12, right: 12 } };
+  var H = function (m) { return hm0_(m); };
+  doc.autoTable(Object.assign({}, st, { startY: 27,
+    head: [[{ content: 'TOTAL', rowSpan: 2 }, { content: 'CATÉGORIE ET CLASSE', colSpan: 3 }, { content: 'CONDITIONS', colSpan: 2 }, { content: 'FONCTION PILOTE', colSpan: 4 }, { content: 'ATTERRISSAGES', colSpan: 2 }, { content: 'SIMULATEUR', rowSpan: 2 }],
+      ['Mono SE', 'Multi ME', 'Multi-pilote', 'Nuit', 'IFR', 'CdB / PIC', 'Copilote', 'Double cde', 'Instructeur', 'Jour', 'Nuit']],
+    body: [[H(grand.total), H(grand.se), H(grand.me), H(grand.mp), H(grand.night), H(grand.ifr), H(grand.pic), H(grand.copi), H(grand.dual), H(grand.instr), grand.ldgDay, grand.ldgNight, H(grand.fstd)]],
+    bodyStyles: { fontStyle: 'bold', fontSize: 10, fillColor: [246, 249, 252] }, columnStyles: { 0: { fillColor: PDFC.shade, fontSize: 12 } } }));
+  // Expérience récente
+  var lim = function (days) { var t = new Date(); t.setDate(t.getDate() - days); return t.toISOString().slice(0, 10); };
+  var rec = function (days) { var o = zero_(), l = lim(days); flights.forEach(function (f) { if (f.date > l) o = add_(o, flightCols_(f)); }); return o; };
+  var r90 = rec(90), r365 = rec(365);
+  doc.autoTable(Object.assign({}, st, { startY: doc.lastAutoTable.finalY + 4, tableWidth: 130,
+    head: [['EXPÉRIENCE RÉCENTE', 'Heures', 'Att. jour', 'Att. nuit', 'IFR']],
+    body: [['90 derniers jours', H(r90.total), r90.ldgDay, r90.ldgNight, H(r90.ifr)], ['12 derniers mois', H(r365.total), r365.ldgDay, r365.ldgNight, H(r365.ifr)]],
+    columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } } }));
+  var types = Object.keys(byType).sort(function (a, b) { return byType[b].total - byType[a].total; });
+  if (types.length) doc.autoTable(Object.assign({}, st, { startY: doc.lastAutoTable.finalY + 4,
+    head: [['TYPE D\'AVION', 'Total', 'CdB', 'Copilote', 'Double cde', 'Instructeur', 'Nuit', 'IFR', 'Att. J', 'Att. N'].concat(SECU ? ['Largages'] : [])],
+    body: types.map(function (t) { var c = byType[t]; return [pdfText(t), H(c.total), hm_(c.pic), hm_(c.copi), hm_(c.dual), hm_(c.instr), hm_(c.night), hm_(c.ifr), n_(c.ldgDay), n_(c.ldgNight)].concat(SECU ? [n_(c.drops)] : []); }),
+    columnStyles: { 0: { halign: 'left', fontStyle: 'bold' }, 1: { fontStyle: 'bold' } } }));
+  var docs = (data.documents || []).slice().sort(function (a, b) { return (a.cat + a.title) < (b.cat + b.title) ? -1 : 1; });
+  if (docs.length) {
+    var LAB = { licence: 'Licence', qualif: 'Qualification', medical: 'Certificat médical', fcl055: 'FCL.055', autre: 'Autre' }, today = todayParis();
+    doc.autoTable(Object.assign({}, st, { startY: doc.lastAutoTable.finalY + 4,
+      head: [['LICENCES ET CERTIFICATS', 'Document', 'Numéro', 'Délivré le', 'Valide jusqu\'au', 'État']],
+      body: docs.map(function (d) { return [LAB[d.cat] || '', pdfText(d.title), pdfText(d.number), dmy4(d.issued), dmy4(d.expiry), !d.expiry ? 'sans échéance' : d.expiry < today ? 'EXPIRÉ' : 'valide']; }),
+      columnStyles: { 0: { halign: 'left' }, 1: { halign: 'left', fontStyle: 'bold' } },
+      didParseCell: function (h) { if (h.section === 'body' && h.column.index === 5 && h.cell.raw === 'EXPIRÉ') { h.cell.styles.textColor = PDFC.red; h.cell.styles.fontStyle = 'bold'; } } }));
+  }
+}
+
+/* Colonnes d'une double page. t:'h' = durée (heures | minutes ombrées), 'n' = nombre, 's' = texte. */
+var LEFT_COLS = [
+  { k: 'date', w: 12, g: 'DATE (dd/mm/yy)', t: 's' },
+  { k: 'depP', w: 9.5, g: 'DEPARTURE', l: 'PLACE', t: 's', sh: 1 },
+  { k: 'depT', w: 7.5, g: 'DEPARTURE', l: 'TIME', t: 's', sh: 1 },
+  { k: 'arrP', w: 9.5, g: 'ARRIVAL', l: 'PLACE', t: 's' },
+  { k: 'arrT', w: 7.5, g: 'ARRIVAL', l: 'TIME', t: 's' },
+  { k: 'type', w: 13.5, g: 'AIRCRAFT', l: 'MAKE, MODEL, VARIANT', t: 's', sh: 1 },
+  { k: 'reg', w: 12.5, g: 'AIRCRAFT', l: 'REGISTRATION', t: 's', sh: 1 },
+  { k: 'se', w: 9.3, g: 'SINGLE PILOT TIME', l: 'SE', t: 'h' },
+  { k: 'me', w: 9.3, g: 'SINGLE PILOT TIME', l: 'ME', t: 'h' },
+  { k: 'mp', w: 9.3, g: 'MULTI PILOT TIME', t: 'h', sh: 1 },
+  { k: 'total', w: 10.6, g: 'TOTAL TIME OF FLIGHT', t: 'h', sh: 2 },
+  { k: 'picName', w: 12.5, g: 'NAME PIC', t: 's' },
+  { k: 'ldgDay', w: 6, g: 'LANDINGS', l: 'DAY', t: 'n', sh: 1 },
+  { k: 'ldgNight', w: 6, g: 'LANDINGS', l: 'NIGHT', t: 'n', sh: 1 }
+];
+var RIGHT_COLS = [
+  { k: 'night', w: 8.8, g: 'OPERATIONAL CONDITION TIME', l: 'NIGHT', t: 'h', sh: 1 },
+  { k: 'ifr', w: 8.8, g: 'OPERATIONAL CONDITION TIME', l: 'IFR', t: 'h', sh: 1 },
+  { k: 'pic', w: 8.8, g: 'PILOT FUNCTION TIME', l: 'PILOT-IN- COMMAND', t: 'h' },
+  { k: 'copi', w: 8.8, g: 'PILOT FUNCTION TIME', l: 'CO-PILOT', t: 'h' },
+  { k: 'dual', w: 8.8, g: 'PILOT FUNCTION TIME', l: 'DUAL', t: 'h' },
+  { k: 'instr', w: 8.8, g: 'PILOT FUNCTION TIME', l: 'INSTRUC- TOR', t: 'h' },
+  { k: 'fsDate', w: 10.5, g: 'FSTD SESSION', l: 'DATE (dd/mm/yy)', t: 's', sh: 2 },
+  { k: 'fsType', w: 11, g: 'FSTD SESSION', l: 'TYPE', t: 's', sh: 2 },
+  { k: 'fstd', w: 9.5, g: 'FSTD SESSION', l: 'TOTAL TIME OF SESSION', t: 'h', sh: 2 },
+  { k: 'xc', w: 8.5, g: 'ADDITIONAL (NOT REQUIRED BY EASA)', l: 'CROSS- COUNTRY', t: 'h', sh: 1 },
+  { k: 'simInst', w: 8.5, g: 'ADDITIONAL (NOT REQUIRED BY EASA)', l: 'SIMUL. INSTR.', t: 'h', sh: 1 },
+  { k: 'app', w: 9, g: 'ADDITIONAL (NOT REQUIRED BY EASA)', l: 'APPR.', t: 's', sh: 1 },
+  { k: 'remarks', w: 23, g: 'REMARKS AND ENDORSEMENTS', t: 's' }
+];
+/* Option Sécurité civile : colonne « DROPS » dans le bloc additionnel, prise sur la largeur des remarques. */
+function rightCols(data) {
+  if (!(data.settings && data.settings.secuCiv)) return RIGHT_COLS;
+  var c = RIGHT_COLS.map(function (x) { return Object.assign({}, x); }), r = c.pop();
+  c.push({ k: 'drops', w: 6.5, g: 'ADDITIONAL (NOT REQUIRED BY EASA)', l: 'DROPS', t: 'n', sh: 1 });
+  r.w -= 6.5; c.push(r); return c;
+}
+var SPREAD = { rows: 14, top: 16, hg: 5.5, hl: 10.5, rh: 8.3, fh: 6.2 };
+
+/* Coupe un libellé uniquement entre les mots ; réduit la police jusqu'à ce que chaque mot tienne. */
+function fitWords(doc, text, width, size, minSize) {
+  var s = size;
+  for (; s >= minSize; s -= 0.2) {
+    doc.setFontSize(s);
+    var words = String(text).split(' '), ok = words.every(function (w) { return doc.getTextWidth(w) <= width; });
+    if (ok) break;
+  }
+  var lines = [], cur = '';
+  String(text).split(' ').forEach(function (w) {
+    var t = cur ? cur + ' ' + w : w;
+    if (doc.getTextWidth(t) <= width || !cur) cur = t; else { lines.push(cur); cur = w; }
+  });
+  if (cur) lines.push(cur);
+  return lines.map(function (l) { return l.replace(/- /g, '-').replace(/-$/, '-'); });
+}
+function pdfHalf(doc, x0, cols, rows, foot, isLeft, info) {
+  var S = SPREAD, yH = S.top, yB = yH + S.hg + S.hl, yF = yB + S.rows * S.rh, y1 = yF + 3 * S.fh;
+  var xs = [], x = x0; cols.forEach(function (c) { xs.push(x); x += c.w; }); var x1 = x;
+  // fonds de colonnes ombrées en alternance + sous-colonne des minutes
+  cols.forEach(function (c, i) {
+    if (c.sh) { pdfFill(doc, c.sh === 2 ? PDFC.shade2 : PDFC.shade); doc.rect(xs[i], yH, c.w, y1 - yH, 'F'); }
+    if (c.t === 'h') { pdfFill(doc, c.sh ? PDFC.shade2 : PDFC.shade); doc.rect(xs[i] + c.w - 4, yB, 4, y1 - yB, 'F'); }
+  });
+  // en-têtes : groupes puis libellés
+  pdfDraw(doc, PDFC.line); pdfInk(doc, PDFC.ink); doc.setLineWidth(0.18);
+  var gi = 0;
+  while (gi < cols.length) {
+    var gj = gi; while (gj + 1 < cols.length && cols[gj + 1].g === cols[gi].g) gj++;
+    var gx0 = xs[gi], gx1 = xs[gj] + cols[gj].w, hasL = cols.slice(gi, gj + 1).some(function (c) { return c.l; });
+    doc.setFont('helvetica', 'bold');
+    var gtxt = cols[gi].g;
+    var lines = fitWords(doc, gtxt, gx1 - gx0 - 1.2, hasL ? 5.6 : 5.4, 3.8);
+    if (hasL) { doc.text(lines, (gx0 + gx1) / 2, yH + S.hg / 2 + 0.4 - (lines.length - 1) * 1.1, { align: 'center', baseline: 'middle' }); doc.line(gx0, yH + S.hg, gx1, yH + S.hg); }
+    else doc.text(lines, (gx0 + gx1) / 2, yH + (S.hg + S.hl) / 2 - (lines.length - 1) * 1.1, { align: 'center', baseline: 'middle' });
+    gi = gj + 1;
+  }
+  doc.setFont('helvetica', 'normal');
+  cols.forEach(function (c, i) {
+    if (!c.l) return;
+    var ll = fitWords(doc, c.l, c.w - 0.9, 4.7, 3.6);
+    doc.text(ll, xs[i] + c.w / 2, yH + S.hg + S.hl / 2 - (ll.length - 1) * 0.95, { align: 'center', baseline: 'middle' });
+  });
+  // quadrillage
+  doc.setLineWidth(0.45); doc.rect(x0, yH, x1 - x0, y1 - yH);
+  doc.setLineWidth(0.18);
+  for (var r = 0; r <= S.rows; r++) doc.line(x0, yB + r * S.rh, x1, yB + r * S.rh);
+  doc.setLineWidth(0.4); doc.line(x0, yF, x1, yF); doc.setLineWidth(0.18);
+  for (var f = 1; f < 3; f++) doc.line(x0, yF + f * S.fh, x1, yF + f * S.fh);
+  cols.forEach(function (c, i) {
+    if (i) { var top = (cols[i - 1].g === c.g && c.l) ? yH + S.hg : yH; doc.line(xs[i], top, xs[i], y1); }
+    if (c.t === 'h') { doc.setLineWidth(0.1); doc.line(xs[i] + c.w - 4, yB, xs[i] + c.w - 4, y1); doc.setLineWidth(0.18); }
+  });
+  // contenu des lignes
+  rows.forEach(function (row, ri) {
+    var yc = yB + ri * S.rh + S.rh / 2;
+    cols.forEach(function (c, i) {
+      var v = row[c.k]; if (v === undefined || v === null || v === '' || v === 0) return;
+      if (c.t === 'h') {
+        var p = hSplit(v); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.6);
+        doc.text(p[0], xs[i] + c.w - 4.6, yc, { align: 'right', baseline: 'middle' }); doc.text(p[1], xs[i] + c.w - 2, yc, { align: 'center', baseline: 'middle' });
+      } else if (c.k === 'remarks') {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(5.4);
+        var rl = doc.splitTextToSize(pdfText(v), c.w - 1.6).slice(0, 3);
+        doc.text(rl, xs[i] + 0.8, yc - (rl.length - 1) * 1.05, { baseline: 'middle' });
+      } else {
+        doc.setFont('helvetica', c.k === 'date' || c.k === 'depP' || c.k === 'arrP' ? 'bold' : 'normal'); doc.setFontSize(/^(type|reg|fsType|fsDate|depT|arrT|app)$/.test(c.k) ? 5.8 : 6.3);
+        var tx = doc.splitTextToSize(pdfText(String(v)), c.w - 1).slice(0, 2);
+        doc.text(tx, xs[i] + c.w / 2, yc - (tx.length - 1) * 1.2, { align: 'center', baseline: 'middle' });
+      }
+    });
+  });
+  // totaux
+  var labels = ['TOTAL THIS PAGE', 'TOTAL FROM PREVIOUS PAGES', 'TOTAL TIME'];
+  var firstNum = 0; while (cols[firstNum] && cols[firstNum].t === 's') firstNum++;
+  foot.forEach(function (tot, fi) {
+    var yc = yF + fi * S.fh + S.fh / 2;
+    doc.setFont('helvetica', 'bold');
+    if (isLeft) { doc.setFontSize(6.2); doc.text(labels[fi], xs[firstNum] - 2, yc, { align: 'right', baseline: 'middle' }); }
+    cols.forEach(function (c, i) {
+      if (c.t === 'h') {
+        var p = hSplit0(tot[c.k]), fs = 6.4; doc.setFontSize(fs);
+        while (doc.getTextWidth(p[0]) > c.w - 4.9 && fs > 4.2) { fs -= 0.2; doc.setFontSize(fs); }
+        doc.text(p[0], xs[i] + c.w - 4.5, yc, { align: 'right', baseline: 'middle' }); doc.setFontSize(Math.min(fs, 6)); doc.text(p[1], xs[i] + c.w - 2, yc, { align: 'center', baseline: 'middle' });
+      } else if (c.t === 'n') {
+        var sv = String(tot[c.k] || 0), fn2 = 6.2; doc.setFontSize(fn2);
+        while (doc.getTextWidth(sv) > c.w - 0.8 && fn2 > 4) { fn2 -= 0.2; doc.setFontSize(fn2); }
+        doc.text(sv, xs[i] + c.w / 2, yc, { align: 'center', baseline: 'middle' });
+      }
+    });
+  });
+  if (isLeft) { // effacer les traits verticaux sous les libellés de totaux
+    pdfFill(doc, PDFC.paper); doc.rect(x0 + 0.3, yF + 0.3, xs[firstNum] - x0 - 0.6, 3 * S.fh - 0.6, 'F');
+    pdfDraw(doc, PDFC.line); doc.setLineWidth(0.18); for (var f2 = 1; f2 < 3; f2++) doc.line(x0, yF + f2 * S.fh, xs[firstNum], yF + f2 * S.fh);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(6.2); pdfInk(doc, PDFC.ink);
+    labels.forEach(function (l, fi) { doc.text(l, xs[firstNum] - 2, yF + fi * S.fh + S.fh / 2, { align: 'right', baseline: 'middle' }); });
+  } else { // zone certification + signature dans la colonne remarques
+    var rx = xs[cols.length - 1], rw = cols[cols.length - 1].w;
+    pdfFill(doc, PDFC.paper); doc.rect(rx + 0.3, yF + 0.3, rw - 0.6, 3 * S.fh - 0.6, 'F');
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(4.8); pdfInk(doc, PDFC.ink);
+    doc.text(doc.splitTextToSize('I certify that the entries in this log are true.', rw - 2), rx + 1, yF + 2.6);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(5.2); doc.text('PILOT\'S SIGNATURE', rx + 1, y1 - 1.6);
+    doc.setLineWidth(0.15); doc.line(rx + 19, y1 - 1.8, rx + rw - 1, y1 - 1.8);
+  }
+  return { y1: y1 };
+}
+
+function spreadRows(lines) {
+  return lines.map(function (f) {
+    var c = flightCols_(f), sim = f.kind === 'SIM';
+    var rem = f.remarks || '';
+    // Séance FSTD : selon AMC1 FCL.050, elle se note dans le bloc « FSTD SESSION » (date, type, durée), pas dans les colonnes de vol.
+    var L = sim ? { date: '', type: '', reg: '', picName: '' } : { date: dmy_(f.date), type: f.type, reg: f.reg,
+      depP: f.depPlace, depT: f.depTime, arrP: f.arrPlace, arrT: f.arrTime,
+      picName: f.picName, se: c.se, me: c.me, mp: c.mp, total: sim ? 0 : c.total, ldgDay: c.ldgDay, ldgNight: c.ldgNight };
+    var R = { drops: c.drops, night: c.night, ifr: c.ifr, simInst: c.simInst, app: (c.appNo ? c.appNo + ' ' : '') + (f.appType || ''), fstd: c.fstd,
+      fsDate: sim ? dmy_(f.date) : '', fsType: sim ? (f.simType || f.type || 'FSTD') : '', xc: c.xc,
+      pic: c.pic, copi: c.copi, dual: c.dual, instr: c.instr, remarks: rem };
+    return { L: L, R: R };
+  });
+}
+
+function makePdf(data) {
+  return loadScriptOnce(JSPDF_URL, 'jspdf').then(function () { return loadScriptOnce(AUTOTABLE_URL); }).then(loadLogo).then(function () {
+    var doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+    doc.setProperties({ title: 'Carnet de vol – ' + (data.settings.name || ''), subject: 'Pilot logbook', creator: 'Carnet de vol' });
+    var flights = sortFlights_(data.flights || []);
+    var fwd = zero_(); (data.reports || []).forEach(function (r) { fwd = add_(fwd, reportCols_(r)); });
+    var grand = fwd; flights.forEach(function (f) { grand = add_(grand, flightCols_(f)); });
+    var byType = {};
+    (data.reports || []).forEach(function (r) { byType[r.type] = add_(byType[r.type] || zero_(), reportCols_(r)); });
+    flights.forEach(function (f) { if (f.kind !== 'SIM') byType[f.type] = add_(byType[f.type] || zero_(), flightCols_(f)); });
+
+    pdfCover(doc, data, flights);
+    pdfSummary(doc, data, flights, grand, byType);
+
+    var S = SPREAD, pages = [];
+    for (var i = 0; i < Math.max(flights.length, 1); i += S.rows) pages.push(flights.slice(i, i + S.rows));
+    var prev = fwd, name = pdfText(data.settings.name || '');
+    pages.forEach(function (lines, pi) {
+      doc.addPage(); pdfPaper(doc);
+      var pageTot = zero_(); lines.forEach(function (f) { pageTot = add_(pageTot, flightCols_(f)); });
+      var tot = add_(prev, pageTot), rows = spreadRows(lines);
+      var years = {}; lines.forEach(function (f) { if (f.date) years[f.date.slice(0, 4)] = 1; });
+      var yk = Object.keys(years), info = { year: yk.length === 1 ? yk[0] : '' };
+      pdfInk(doc, PDFC.ink); doc.setFont('times', 'bold'); doc.setFontSize(9);
+      doc.text(name, 10, 11); doc.text('PAGE ' + (pi + 1), 287, 11, { align: 'right' });
+      doc.setFont('times', 'italic'); doc.setFontSize(7.5); doc.text('Pilot Logbook', 141, 11, { align: 'right' }); doc.text('Carnet de vol', 156, 11);
+      pdfHalf(doc, 8, LEFT_COLS, rows.map(function (r) { return r.L; }), [pageTot, prev, tot], true, info);
+      pdfHalf(doc, 155, rightCols(data), rows.map(function (r) { return r.R; }), [pageTot, prev, tot], false, info);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6); pdfInk(doc, [95, 115, 140]);
+      doc.text('Heures en heures | minutes (colonne ombrée = minutes). Dates jj/mm/aa. Heures de bloc en UTC.', 8, 201);
+      prev = tot;
+    });
+    // numéros de page discrets
+    var n = doc.getNumberOfPages();
+    for (var p = 2; p <= n; p++) { doc.setPage(p); doc.setFont('helvetica', 'normal'); doc.setFontSize(6); pdfInk(doc, [120, 135, 155]); doc.text(p + ' / ' + n, 287, 201, { align: 'right' }); }
+    return doc.output('blob');
+  });
+}
+

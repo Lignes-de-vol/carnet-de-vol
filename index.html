@@ -1,0 +1,1493 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#13233d">
+<title>Carnet de vol</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Carnet de vol">
+<script src="config.js"></script>
+<script src="engine.js"></script>
+<script src="drive.js"></script>
+<script src="hdv.js"></script>
+<style>
+:root{
+  --leather:#13233d; --leather2:#1d3354; --gold:#e2a052; --gold2:#f6d8b0;
+  --paper:#eef3f8; --paper2:#dbe5ef; --line:#a9bdd1; --ink:#13233d; --mute:#55697f;
+  --red:#a8322a; --ok:#2d7a45;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{background:var(--leather);color:var(--gold);padding:calc(10px + env(safe-area-inset-top)) 16px 12px;position:sticky;top:0;z-index:5;
+  box-shadow:0 2px 0 var(--gold) inset, 0 2px 8px rgba(0,0,0,.25)}
+header .t{font-weight:800;letter-spacing:2px;font-size:15px;display:flex;align-items:center;gap:8px}
+header .t{padding-right:40px}
+@media (max-width:430px){ header .t>span:last-child{display:none} }
+header .s{color:#c9d6e6;font-size:12px;margin-top:2px}
+main{padding:12px;max-width:720px;margin:0 auto}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.card h3{margin:0 0 8px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--mute)}
+.big{background:var(--leather);color:var(--gold2);border:0;text-align:center}
+.big .v{font-size:40px;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums}
+.big .l{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#c9d6e6}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kpi{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px 6px;text-align:center}
+.kpi b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.kpi span{font-size:11px;color:var(--mute)}
+table.t{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+table.t th,table.t td{padding:6px 4px;border-bottom:1px solid var(--paper2);text-align:right}
+table.t th:first-child,table.t td:first-child{text-align:left}
+table.t th{font-size:11px;color:var(--mute);font-weight:600}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+label.f{display:block;font-size:12px;color:var(--mute);margin:10px 0 4px;font-weight:600}
+input,select,textarea{width:100%;font:inherit;font-size:17px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);
+  -webkit-appearance:none;appearance:none;min-height:44px}
+input:focus,textarea:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+input.up{text-transform:uppercase}
+.seg{display:flex;background:var(--paper2);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;padding:9px 4px;border-radius:8px;font:inherit;font-size:14px;color:var(--ink);font-weight:600}
+.seg button.on{background:var(--leather);color:var(--gold)}
+.withbtn{display:flex;gap:6px}.withbtn input{flex:1}
+.mini{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:0 10px;font:inherit;font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}
+.mini.on{background:var(--gold);border-color:var(--gold)}
+.step{display:flex;align-items:center;gap:6px}
+.step button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--paper);font-size:22px;font-weight:700;color:var(--ink)}
+.step input{text-align:center}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:15px;font:inherit;font-weight:800;font-size:17px;background:var(--leather);color:var(--gold);letter-spacing:.5px}
+.btn.sec{background:var(--paper2);color:var(--ink)}
+.btn.del{background:transparent;color:var(--red);border:1px solid var(--red);margin-top:10px}
+details{margin-top:12px;border-top:1px dashed var(--line);padding-top:6px}
+summary{font-weight:700;font-size:14px;padding:6px 0;color:var(--leather2)}
+.hint{font-size:12px;color:var(--mute);margin-top:4px}
+.warn{color:var(--red);font-size:13px;margin-top:6px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--leather);display:flex;justify-content:space-around;align-items:center;
+  padding:6px 0 calc(6px + env(safe-area-inset-bottom));z-index:10;box-shadow:0 -2px 0 var(--gold) inset}
+nav button{background:none;border:0;color:#c9d6e6;font:inherit;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px}
+nav button .i{font-size:21px;line-height:1}
+nav button.on{color:var(--gold)}
+nav .plus{width:58px;height:58px;border-radius:50%;background:var(--gold);color:var(--leather);font-size:34px;font-weight:300;margin-top:-26px;
+  box-shadow:0 3px 10px rgba(0,0,0,.35);justify-content:center;border:3px solid var(--leather)}
+.fl{display:flex;justify-content:space-between;align-items:center;padding:10px 4px;border-bottom:1px solid var(--paper2);gap:8px}
+.fl:active{background:var(--paper)}
+.fl .r{font-weight:700}
+.fl .m{font-size:12px;color:var(--mute)}
+.fl .d{font-variant-numeric:tabular-nums;font-weight:800;font-size:17px;text-align:right}
+.badge{display:inline-block;font-size:10px;font-weight:800;padding:2px 6px;border-radius:6px;background:var(--paper2);color:var(--ink);margin-left:4px;vertical-align:1px}
+.badge.g{background:var(--gold);color:var(--leather)}
+.month{font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:var(--mute);margin:14px 4px 2px}
+.toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;
+  font-size:14px;z-index:20;box-shadow:0 4px 14px rgba(0,0,0,.3);transition:opacity .3s;max-width:90%}
+.pdf{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.pdf a{color:var(--leather2);font-weight:700}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px}
+.dot.busy{background:var(--gold);animation:p 1s infinite}.dot.err{background:var(--red)}
+@keyframes p{50%{opacity:.3}}
+.loading{text-align:center;padding:60px 20px;color:var(--mute)}
+.demo{background:var(--gold);color:var(--leather);font-size:12px;text-align:center;padding:4px;font-weight:700}
+.hidden{display:none!important}
+.reauth{position:fixed;inset:0;background:rgba(23,50,31,.55);z-index:50}
+.login{text-align:center;padding:30px 18px}
+.login h2{font-size:22px;margin:6px 0 4px;color:var(--leather)}
+.gbtn{display:inline-flex;align-items:center;gap:10px;background:#fff;border:1px solid #c7c7c7;border-radius:24px;padding:12px 22px;font:inherit;font-weight:700;font-size:16px;color:#333;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.gbtn b{font-size:19px;color:#4285f4}
+.rep input{min-height:36px;padding:6px;font-size:14px}
+.rep td{padding:2px}
+.gear{position:absolute;right:12px;top:calc(8px + env(safe-area-inset-top));background:none;border:0;color:var(--gold);font-size:24px;padding:6px}
+header{position:sticky}
+.warnc{color:#b26a00}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px}
+.th{position:relative;width:92px;height:118px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow:hidden}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th span{position:absolute;left:0;right:0;top:44px;text-align:center;font-weight:800;color:var(--mute)}
+.th button{position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:13px}
+.th.new{border:2px solid var(--gold)}
+
+.nbadge{position:absolute;top:-2px;right:8px;background:var(--red);color:#fff;border-radius:9px;font-size:10px;font-weight:800;padding:1px 5px;min-width:16px}
+nav button{position:relative}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px 12px;text-align:center;background:#fff;color:var(--mute)}
+.drop.over{border-color:var(--gold);background:#fff4e8}
+.drop b{color:var(--ink);font-size:16px}
+.pick{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+.pick label{background:var(--leather);color:var(--gold);padding:10px 14px;border-radius:10px;font-weight:700;font-size:14px}
+.pick input{display:none}
+.bar{height:10px;background:var(--paper2);border-radius:6px;overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:var(--gold);width:0;transition:width .3s}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
+.stats div{background:var(--paper);border-radius:8px;padding:6px 2px;font-size:11px;color:var(--mute)}
+.stats b{display:block;font-size:18px;color:var(--ink)}
+.ilog{font-size:12px;max-height:280px;overflow:auto;border-top:1px solid var(--paper2);margin-top:8px}
+.ilog div{padding:5px 2px;border-bottom:1px solid var(--paper2)}
+.ok{color:var(--ok)}.ko{color:var(--red)}
+.rv{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:#fff}
+.stripbox{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:6px 0;border-radius:8px;border:1px solid var(--paper2);background:#eee}
+.strip{display:block;width:100%;min-width:900px;min-height:30px}
+.stripbox.full .strip{min-width:0}
+.rv .dz{color:var(--red);font-size:12px;margin:4px 0}
+.rv .acts{display:flex;gap:6px}.rv .acts button{flex:1;padding:10px 4px;border-radius:10px;border:1px solid var(--line);background:var(--paper);font:inherit;font-weight:700;font-size:14px;color:var(--ink)}
+.rv .acts .v{background:var(--ok);color:#fff;border-color:var(--ok)}.rv .acts .x{color:var(--red);border-color:var(--red);background:#fff}
+.alert{background:#fff1e0;border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+
+</style>
+</head>
+<body>
+<div id="demo" class="demo hidden">Mode démo (identifiant Google non configuré dans config.js) : données stockées dans ce navigateur seulement</div>
+<div id="betaBar" class="demo hidden" style="background:#a8322a;color:#fff">VERSION BÊTA — tu travailles sur une copie de ton carnet (dossier « Carnet de vol (bêta) »)</div>
+<div id="reauth" class="reauth hidden"><div class="card" style="max-width:360px;margin:30vh auto 0;text-align:center"><b>Connexion Google expirée</b><div class="hint" style="margin:8px 0 14px">Par sécurité, Google demande de te reconnecter environ toutes les heures.</div><button class="btn" id="reauthBtn">Se reconnecter</button></div></div>
+<header><div class="t"><img src="logo-amber.png" alt="" style="height:20px;width:auto;vertical-align:middle"> <span id="brand">CARNET DE VOL</span><span style="font-weight:400;letter-spacing:1px;color:#c9d6e6">· PILOT LOGBOOK</span></div><div class="s" id="hsub">Chargement…</div><button class="gear" onclick="show('settings')" aria-label="Réglages">⚙</button></header>
+<main id="app"><div class="loading">Chargement du carnet…</div></main>
+<nav>
+  <button data-v="home" class="on"><span class="i">◎</span>Accueil</button>
+  <button data-v="log"><span class="i">☰</span>Carnet</button>
+  <button data-v="new" class="plus">+</button>
+  <button data-v="import"><span class="i">⇪</span>Import<span class="nbadge hidden" id="nbadge"></span></button>
+  <button data-v="docs"><span class="i">🪪</span>Licences<span class="nbadge hidden" id="dbadge"></span></button>
+</nav>
+<datalist id="dl-type"></datalist><datalist id="dl-reg"></datalist><datalist id="dl-place"></datalist><datalist id="dl-pic"></datalist><datalist id="dl-sim"></datalist><datalist id="dl-app"></datalist>
+
+<script>
+/* =========================================================== Backend (Apps Script ou démo locale) */
+var DEMO = !CONFIG.clientId || /COLLE|XXXX/i.test(CONFIG.clientId);
+var IS_GAS = !DEMO;   /* « vrai » stockage (Drive de l'utilisateur) ; le nom est hérité de la version Apps Script */
+var DEMO_SEED_REPORTS = [];
+var mem = null;
+function demoLoad(){
+  if (mem) return mem;
+  try { mem = JSON.parse(localStorage.getItem('cdv_demo') || 'null'); } catch(e) {}
+  if (!mem) mem = {flights:[], settings:{name:'Mon nom', picSelf:'SELF', instrAsPic:false}, pdf:{url:'',date:''}};
+  return mem;
+}
+function demoSave(){ try { localStorage.setItem('cdv_demo', JSON.stringify(mem)); } catch(e) {} }
+function demoData(){ var m = demoLoad(); return JSON.parse(JSON.stringify({flights:m.flights, review:m.review||[], reports:DEMO_SEED_REPORTS, settings:m.settings, pdf:m.pdf, backup:m.backup||{custom:false,name:'Carnet de vol',url:'',warn:''}, documents:m.documents||[], docsFolder:{name:'Licences et certificats',url:''}, ssUrl:''})); }
+var mock = {
+  getData: function(){ return demoData(); },
+  saveFlight: function(f){ var m=demoLoad(); f=JSON.parse(JSON.stringify(f)); f.id=f.id||('d'+Date.now()); f.updated=new Date().toISOString();
+    var i=-1; m.flights.forEach(function(x,k){ if(x.id===f.id) i=k; }); if(i>=0) m.flights[i]=f; else m.flights.push(f); demoSave(); return demoData(); },
+  deleteFlight: function(id){ var m=demoLoad(); m.flights=m.flights.filter(function(x){return x.id!==id;}); demoSave(); return demoData(); },
+  saveSettings: function(s){ var m=demoLoad(); for (var k in s) m.settings[k]=s[k]; demoSave(); return demoData(); },
+  getReaderConfig: function(){ return {key:'demo', model:'demo', fallbacks:[], prompt:'', reviewPrompt:'{{ISSUES}} {{JSON}}', schema:{}, threshold:0.8, name:demoLoad().settings.name}; },
+  importStatus: function(){ return {}; },
+  dryRun: function(){ return {status:'ok', read:2, toAdd:2, toReview:0, totalCheck:'', issues:[], avgConf:0.9}; },
+  logImportError: function(){ return true; },
+  importLog: function(){ return []; },
+  ingestPage: function(p){ var m=demoLoad(); m.review=m.review||[]; var a=0, r=0;
+    (p.extraction.rows||[]).forEach(function(x){ var t=parseDur(x.totalTime); var f={id:'d'+Date.now()+Math.random(), kind:'FLT', date:x.date, depPlace:x.depPlace||'', arrPlace:x.arrPlace||'', type:x.aircraftType, reg:x.registration, cat:'ME', total:isNaN(t)?0:t, dual:isNaN(t)?0:t, ldgDay:Number(x.landingsDay)||0, ldgNight:0, fn:'DUAL', src:JSON.stringify({file:p.fileName}), doubts:isNaN(t)?'durée illisible':'', conf:x.confidence};
+      if (x.confidence>=0.8 && !isNaN(t)){ m.flights.push(f); a++; } else { m.review.push(f); r++; } });
+    demoSave(); return {status:'ok', added:a, review:r, dupes:0, rows:[], lastDate:'', message:'démo'}; },
+  validateReview: function(ids){ var m=demoLoad(); m.review=(m.review||[]).filter(function(f){ if (ids.indexOf(f.id)>=0){ m.flights.push(f); return false; } return true; }); demoSave(); return demoData(); },
+  rejectReview: function(ids){ var m=demoLoad(); m.review=(m.review||[]).filter(function(f){ return ids.indexOf(f.id)<0; }); demoSave(); return demoData(); },
+  getPageImage: function(){ return ''; },
+  saveDocument: function(doc, ups, rm){ var m=demoLoad(); m.documents=m.documents||[]; var files=[]; try{ files=JSON.parse(doc.files||'[]'); }catch(e){}
+    files=files.filter(function(f){ return (rm||[]).indexOf(f.id)<0; }); (ups||[]).forEach(function(u){ files.push({id:'f'+Date.now()+Math.random(), name:u.name, mime:u.mime, url:''}); });
+    doc.files=JSON.stringify(files); doc.id=doc.id||('doc'+Date.now()); var i=-1; m.documents.forEach(function(x,k){ if (x.id===doc.id) i=k; }); if (i>=0) m.documents[i]=doc; else m.documents.push(doc); demoSave(); return demoData(); },
+  deleteDocument: function(id){ var m=demoLoad(); m.documents=(m.documents||[]).filter(function(d){ return d.id!==id; }); demoSave(); return demoData(); },
+  getDocThumb: function(){ return ''; },
+  setBackupFolder: function(link){ var m=demoLoad(); m.backup=link?{custom:true,name:'Mon dossier (démo)',url:'',warn:''}:null; demoSave(); return demoData(); },
+  backupPdf: function(){ var d=new Date(); var m=demoLoad(); m.pdf={url:'', date:pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes()), demo:true}; demoSave(); return m.pdf; }
+};
+/* Toute modification du carnet déclenche un nouveau PDF de sauvegarde (regroupé si plusieurs modifications s'enchaînent). */
+var MUTATING=['saveFlight','deleteFlight','saveSettings','saveReports','validateReview','rejectReview','ingestPage','saveDocument','deleteDocument','importOldVersion'];
+var pdfTimer=null;
+function schedulePdf(){ clearTimeout(pdfTimer); pdfTimer=setTimeout(function(){ if (typeof IMP!=='undefined' && IMP.running){ schedulePdf(); return; } backup(); }, 1500); }
+function api(fn){
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function(res, rej){
+    if (IS_GAS) { Promise.resolve().then(function(){ return SERVER[fn].apply(null, args); })
+      .then(function(r){ if (MUTATING.indexOf(fn)>=0) schedulePdf(); res(r===undefined||r===null ? r : JSON.parse(JSON.stringify(r))); }).catch(rej); }
+    else setTimeout(function(){ try { res(mock[fn].apply(null, args)); } catch(e){ rej(e); } }, fn==='backupPdf'?700:80);
+  });
+}
+
+/* =========================================================== Utilitaires */
+function pad(n){ return ('0'+n).slice(-2); }
+function hm(min){ min=Math.round(Number(min)||0); var s=min<0?'-':''; min=Math.abs(min); return s+Math.floor(min/60)+':'+pad(min%60); }
+function hmb(min){ return min ? hm(min) : ''; }
+/* Accepte 1:30 · 1h30 · 130 · 0130 · 1,5 · 1.5 · 90m */
+function parseDur(s){
+  s = String(s||'').trim().toLowerCase().replace(/\s/g,'');
+  if (!s) return 0;
+  var m;
+  if ((m = s.match(/^(\d+)[:h](\d{1,2})?$/))) return Number(m[1])*60 + Number(m[2]||0);
+  if ((m = s.match(/^(\d+)m(in)?$/))) return Number(m[1]);
+  if (/^\d+[.,]\d+$/.test(s)) return Math.round(parseFloat(s.replace(',','.'))*60);
+  if (/^\d{3,4}$/.test(s)) return Number(s.slice(0,-2))*60 + Number(s.slice(-2));
+  if (/^\d{1,2}$/.test(s)) return Number(s)*60;
+  return NaN;
+}
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function todayIso(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function frDate(iso){ if(!iso) return ''; var p=iso.split('-'); return p[2]+'/'+p[1]+'/'+p[0]; }
+var MONTHS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+function $(id){ return document.getElementById(id); }
+function toast(msg, ms){
+  var t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t);
+  setTimeout(function(){ t.style.opacity=0; setTimeout(function(){ t.remove(); },350); }, ms||2200);
+}
+
+/* =========================================================== Calculs */
+var COLS=['se','me','mp','total','ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','fstd','xc','actInst','simInst','appNo','drops'];
+function vsvIfr(){ return !(DATA&&DATA.settings&&DATA.settings.vsvIfr===false); }
+function ifrOf(f){ if(!vsvIfr()) return Number(f.ifr)||0; var t=Number(f.total)||0, v=(Number(f.actInst)||0)+(Number(f.simInst)||0); return Math.max(Number(f.ifr)||0, t?Math.min(t,v):v); }
+function secu(){ return !!(DATA&&DATA.settings&&DATA.settings.secuCiv); }
+function zero(){ var o={}; COLS.forEach(function(k){o[k]=0;}); return o; }
+function add(a,b){ var o=zero(); COLS.forEach(function(k){ o[k]=(a[k]||0)+(b[k]||0); }); return o; }
+function fCols(f){
+  var o=zero();
+  if (f.kind==='SIM'){ o.fstd=Number(f.total)||0; return o; }
+  o.se=f.cat==='SE'?f.total:0; o.me=f.cat==='ME'?f.total:0; o.mp=f.cat==='MP'?f.total:0;
+  ['total','ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','xc','actInst','simInst','appNo','drops'].forEach(function(k){ o[k]=Number(f[k])||0; });
+  o.ifr=ifrOf(f);
+  return o;
+}
+function rCols(r){
+  var o=zero();
+  o.se=r.cat==='SE'?r.total:0; o.me=r.cat==='ME'?r.total:0; o.mp=r.cat==='MP'?r.total:0;
+  ['total','ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','fstd','drops'].forEach(function(k){ o[k]=Number(r[k])||0; });
+  return o;
+}
+function sortKey(f){ return (f.date||'')+(f.depTime||'')+(f.updated||''); }
+function sorted(desc){ return DATA.flights.slice().sort(function(a,b){ var x=sortKey(a),y=sortKey(b); return desc ? (x<y?1:x>y?-1:0) : (x<y?-1:x>y?1:0); }); }
+function totals(){
+  var fwd=zero(); DATA.reports.forEach(function(r){ fwd=add(fwd,rCols(r)); });
+  var fl=zero(); DATA.flights.forEach(function(f){ fl=add(fl,fCols(f)); });
+  return {fwd:fwd, flights:fl, grand:add(fwd,fl)};
+}
+function byType(){
+  var t={};
+  DATA.reports.forEach(function(r){ t[r.type]=add(t[r.type]||zero(), rCols(r)); });
+  DATA.flights.forEach(function(f){ if(f.kind==='SIM') return; t[f.type]=add(t[f.type]||zero(), fCols(f)); });
+  return t;
+}
+function since(days){
+  var d=new Date(); d.setDate(d.getDate()-days);
+  var lim=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  var o=zero(); DATA.flights.forEach(function(f){ if(f.date>lim) o=add(o,fCols(f)); }); return o;
+}
+function catForType(t){
+  t=String(t||'').toUpperCase(); if(!t) return null;
+  var s=sorted(true); for (var i=0;i<s.length;i++) if (s[i].kind!=='SIM' && String(s[i].type).toUpperCase()===t) return s[i].cat;
+  for (var j=0;j<DATA.reports.length;j++) if (String(DATA.reports[j].type).toUpperCase()===t) return DATA.reports[j].cat;
+  if (/^(DA42|DA62|PA34|PA44|C340|BE58|P68|TB30\-ME|AJET)/.test(t)) return 'ME';
+  if (/^(A3\d\d|B7\d7|E1\d\d|ATR|CRJ|A2\d\d)/.test(t)) return 'MP';
+  return null;
+}
+var FN = {PIC:'CdB', COP:'Copilote', DUAL:'Double cde', INSTR:'Instructeur', PAX:'Passager'};
+function fnOf(f){
+  if (f.fn) return f.fn;
+  if (f.instr) return 'INSTR'; if (f.dual) return 'DUAL'; if (f.copi) return 'COP'; return 'PIC';
+}
+
+/* =========================================================== État & navigation */
+var DATA=null, VIEW='home', EDIT=null, PDF_STATE='ok';
+document.querySelectorAll('nav button').forEach(function(b){
+  b.addEventListener('click', function(){ var v=b.getAttribute('data-v'); if(v==='new') openForm(null); else show(v); });
+});
+function show(v){
+  VIEW=v; window.scrollTo(0,0);
+  document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===v); });
+  render();
+}
+function render(){
+  if (!DATA) return;
+  var g=totals().grand;
+  $('hsub').textContent = DATA.settings.name+' · '+hm(g.total)+' h de vol · '+DATA.flights.length+' entrée(s)';
+  var nb=$('nbadge'), nr=(DATA.review||[]).length; nb.textContent=nr; nb.classList.toggle('hidden', !nr);
+  var db=$('dbadge'), na=docAlerts().filter(function(d){ return docStatus(d).lvl>=2; }).length; db.textContent=na; db.classList.toggle('hidden', !na);
+  ({welcome:renderWelcome, home:renderHome, log:renderLog, form:renderForm, types:renderTypes, settings:renderSettings, import:renderImport, review:renderReview, docs:renderDocs, docform:renderDocForm})[VIEW]();
+}
+function fillLists(){
+  var types={}, regs={}, places={}, pics={}, sims={}, apps={'ILS':1,'RNP':1,'LOC':1,'VOR':1,'NDB':1,'PAR':1,'TACAN':1};
+  DATA.reports.forEach(function(r){ types[r.type]=1; });
+  DATA.flights.forEach(function(f){
+    if (f.kind==='SIM'){ if(f.simType) sims[f.simType]=1; return; }
+    if(f.type) types[f.type]=1; if(f.reg) regs[f.reg]=1; if(f.depPlace) places[f.depPlace]=1; if(f.arrPlace) places[f.arrPlace]=1;
+    if(f.picName) pics[f.picName]=1; if(f.appType) apps[f.appType]=1;
+  });
+  ['DA42','A320','A330','B777'].forEach(function(t){ types[t]=1; });
+  ['DA42 FNPT II','A320 FFS','A320 FTD','B777 FFS'].forEach(function(t){ sims[t]=1; });
+  pics[DATA.settings.picSelf||'SELF']=1;
+  function fill(id,o){ $(id).innerHTML=Object.keys(o).sort().map(function(k){ return '<option value="'+esc(k)+'">'; }).join(''); }
+  fill('dl-type',types); fill('dl-reg',regs); fill('dl-place',places); fill('dl-pic',pics); fill('dl-sim',sims); fill('dl-app',apps);
+}
+
+/* =========================================================== Accueil */
+function pdfLine(){
+  var p=DATA.pdf||{};
+  var dot = PDF_STATE==='busy' ? '<span class="dot busy"></span>Sauvegarde PDF en cours…'
+          : PDF_STATE==='err' ? '<span class="dot err"></span>Échec de la sauvegarde PDF'
+          : p.date ? '<span class="dot"></span>PDF Drive à jour · '+esc(p.date) : '<span class="dot err"></span>Pas encore de PDF';
+  return '<div class="pdf"><div>'+dot+(p.url&&PDF_STATE!=='busy'?' · <a href="'+esc(p.url)+'" target="_blank">Ouvrir</a>':'')+'</div>'+
+         '<button class="mini" onclick="backup()">Sauvegarder</button></div>';
+}
+function renderHome(){
+  var T=totals(), g=T.grand, r90=since(90), r365=since(365);
+  var last=sorted(true).filter(function(f){return f.kind!=='SIM';})[0];
+  function k(v,l){ return '<div class="kpi"><b>'+v+'</b><span>'+l+'</span></div>'; }
+  var h='';
+  h+='<div class="card big"><div class="l">Temps de vol total</div><div class="v">'+hm(g.total)+'</div>'+
+     '<div class="l" style="margin-top:4px">dont '+hm(T.flights.total)+' saisis dans l\'appli</div></div>';
+  if ((DATA.review||[]).length) h+='<div class="alert" onclick="show(\'review\')">🔎 <b>'+DATA.review.length+' ligne(s) importée(s) à vérifier</b> — non comptées dans les totaux tant qu\'elles ne sont pas validées. <u>Vérifier</u></div>';
+  if (IMP.running) h+='<div class="alert" onclick="show(\'import\')">⇪ Import en cours… <u>voir</u></div>';
+  h+=homeDocsCard();
+  h+='<div class="card">'+pdfLine()+'</div>';
+  h+='<div class="card"><h3>Fonction</h3><div class="grid">'+
+     k(hm(g.pic),'Cdt de bord')+k(hm(g.instr),'Instructeur')+k(hm(g.dual),'Double cde')+
+     k(hm(g.copi),'Copilote')+k(hm(g.fstd),'Simulateur')+k(g.ldgDay+' / '+g.ldgNight,'Att. jour / nuit')+'</div></div>';
+  h+='<div class="card"><h3>Conditions & catégories</h3><div class="grid">'+
+     k(hm(g.night),'Nuit')+k(hm(g.ifr),vsvIfr()?'IFR (dont VSV)':'IFR')+k(hm(g.xc),'Navigation')+
+     k(hm(g.se),'Mono SE')+k(hm(g.me),'Multi ME')+k(hm(g.mp),'Multi-pilote')+(secu()?k(String(g.drops||0),'Largages'):'')+'</div></div>';
+  h+='<div class="card"><h3>Activité récente</h3><table class="t">'+
+     '<tr><th></th><th>Heures</th><th>Att. J</th><th>Att. N</th><th>IFR</th></tr>'+
+     '<tr><td>90 derniers jours</td><td>'+hm(r90.total)+'</td><td>'+r90.ldgDay+'</td><td>'+r90.ldgNight+'</td><td>'+hm(r90.ifr)+'</td></tr>'+
+     '<tr><td>12 derniers mois</td><td>'+hm(r365.total)+'</td><td>'+r365.ldgDay+'</td><td>'+r365.ldgNight+'</td><td>'+hm(r365.ifr)+'</td></tr></table>'+
+     '<div class="hint">'+(last?'Dernier vol : '+frDate(last.date)+' · '+esc(last.type)+' '+esc(last.depPlace)+'→'+esc(last.arrPlace):'Aucun vol saisi pour l\'instant.')+
+     (r90.ldgDay+r90.ldgNight<3?' · <b style="color:var(--red)">moins de 3 atterrissages sur 90 jours</b>':'')+'</div></div>';
+  h+='<button class="btn" onclick="openForm(null)">+ Nouveau vol</button>';
+  h+='<div class="row" style="margin-top:8px"><button class="btn sec" onclick="show(\'types\')">Totaux par type</button><button class="btn sec" onclick="show(\'import\')">Importer des archives</button></div>';
+  $('app').innerHTML=h;
+}
+
+/* =========================================================== Carnet (liste) */
+var FILTER='';
+var YEAR='';
+function renderLog(){
+  var list=sorted(true), q=FILTER.toLowerCase();
+  if (q) list=list.filter(function(f){ return [f.date,frDate(f.date),f.type,f.reg,f.depPlace,f.arrPlace,f.picName,f.remarks,f.simType].join(' ').toLowerCase().indexOf(q)>=0; });
+  var years={}; DATA.flights.forEach(function(f){ if(f.date) years[f.date.slice(0,4)]=1; });
+  var ys=Object.keys(years).sort().reverse();
+  if (YEAR) list=list.filter(function(f){ return (f.date||'').slice(0,4)===YEAR; });
+  var h='<div class="row" style="gap:6px;margin-bottom:6px"><input id="q" placeholder="Rechercher (type, immat, terrain, date…)" value="'+esc(FILTER)+'" style="flex:3">'+
+    (ys.length>1?'<select id="yr" style="flex:1" onchange="YEAR=this.value;renderLog()"><option value="">Toutes</option>'+ys.map(function(y){ return '<option'+(y===YEAR?' selected':'')+'>'+y+'</option>'; }).join('')+'</select>':'')+'</div>'+
+    '<div class="hint" style="margin:0 0 6px">Touche un vol pour le corriger ou le supprimer, même très ancien : les totaux et le PDF se recalculent.</div>';
+  if (!list.length) h+='<div class="card hint" style="text-align:center">'+(q?'Aucun résultat.':'Aucun vol. Appuie sur + pour commencer.')+'</div>';
+  var cur='';
+  list.forEach(function(f){
+    var m=f.date.slice(0,7);
+    if (m!==cur){ cur=m; var p=m.split('-'); h+='<div class="month">'+MONTHS[Number(p[1])-1]+' '+p[0]+'</div>'; }
+    var sim=f.kind==='SIM';
+    h+='<div class="fl" onclick="openForm(\''+esc(f.id)+'\')"><div><div class="r">'+
+       (sim ? '🖥 '+esc(f.simType||'Simulateur') : esc(f.depPlace||'—')+' → '+esc(f.arrPlace||'—'))+
+       '<span class="badge'+(sim?'':' g')+'">'+(sim?'FSTD':esc(FN[fnOf(f)]))+'</span>'+(f.src?'<span class="badge" title="importé d\'une archive">📷</span>':'')+'</div>'+
+       '<div class="m">'+frDate(f.date)+(sim?'':' · '+esc(f.type)+' '+esc(f.reg)+(f.depTime?' · '+esc(f.depTime)+'–'+esc(f.arrTime):''))+
+       (f.night?' · 🌙 '+hm(f.night):'')+(ifrOf(f)?' · IFR '+hm(ifrOf(f)):'')+(f.drops?' · 💧 '+f.drops+' largage'+(f.drops>1?'s':''):'')+(f.ldgDay||f.ldgNight?' · '+(f.ldgDay+f.ldgNight)+' att.':'')+'</div></div>'+
+       '<div class="d">'+hm(f.total)+'</div></div>';
+  });
+  var F=totals().fwd;
+  h+='<div class="month">Carnet précédent</div><div class="fl" onclick="show(\'types\')"><div><div class="r">Reports antérieurs<span class="badge">REPORT</span></div>'+
+     '<div class="m">'+DATA.reports.length+' types · '+F.ldgDay+' att. jour / '+F.ldgNight+' nuit</div></div><div class="d">'+hm(F.total)+'</div></div>';
+  $('app').innerHTML=h;
+  var qi=$('q'); qi.addEventListener('input', function(){ FILTER=qi.value; var pos=qi.selectionStart; renderLog(); var n=$('q'); n.focus(); try{n.setSelectionRange(pos,pos);}catch(e){} });
+}
+
+/* =========================================================== Types */
+function renderTypes(){
+  var t=byType(), g=totals().grand;
+  var h='<div class="card"><h3>Totaux par type (reports inclus)</h3><table class="t"><tr><th>Type</th><th>Total</th><th>CdB</th><th>Instr.</th><th>Nuit</th><th>IFR</th><th>Att.</th></tr>';
+  Object.keys(t).sort(function(a,b){ return t[b].total-t[a].total; }).forEach(function(k){
+    var c=t[k]; h+='<tr><td><b>'+esc(k)+'</b></td><td><b>'+hm(c.total)+'</b></td><td>'+hmb(c.pic)+'</td><td>'+hmb(c.instr)+'</td><td>'+hmb(c.night)+'</td><td>'+hmb(c.ifr)+'</td><td>'+(c.ldgDay+c.ldgNight)+'</td></tr>';
+  });
+  h+='<tr><td><b>TOTAL</b></td><td><b>'+hm(g.total)+'</b></td><td><b>'+hm(g.pic)+'</b></td><td><b>'+hm(g.instr)+'</b></td><td><b>'+hm(g.night)+'</b></td><td><b>'+hm(g.ifr)+'</b></td><td><b>'+(g.ldgDay+g.ldgNight)+'</b></td></tr></table></div>';
+  h+='<div class="card"><h3>Reports du carnet précédent</h3><div class="hint">Heures déjà acquises avant l\'appli, une ligne par type d\'avion (temps en H:MM). Cat. : SE mono, ME multi, MP multi-pilote.</div>'+
+     '<div style="overflow-x:auto"><table class="t rep" id="repTab"><tr><th>Type</th><th>Cat.</th><th>Total</th><th>Att. J</th><th>Att. N</th><th>Nuit</th><th>IFR</th><th>CdB</th><th>Copi</th><th>DC</th><th>Instr.</th><th>Simu</th>'+(secu()?'<th>Largages</th>':'')+'<th></th></tr>'+
+     DATA.reports.map(repRow).join('')+'</table></div>'+
+     '<div class="row" style="margin-top:8px"><button class="btn sec" onclick="addRep()">+ Ligne</button><button class="btn" onclick="saveReps()">Enregistrer les reports</button></div></div>';
+  $('app').innerHTML=h;
+}
+var REPF=['type','cat','total','ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','fstd'];
+function repRow(r){
+  return '<tr>'+REPF.concat(secu()?['drops']:[]).map(function(k){
+    var v = (k==='type'||k==='cat') ? (r[k]||'') : (k==='ldgDay'||k==='ldgNight'||k==='drops') ? (r[k]||0) : hmb(r[k]);
+    return '<td><input data-k="'+k+'" value="'+esc(v)+'" style="width:'+(k==='type'?'84px':k==='cat'?'44px':'62px')+'"'+(k==='type'||k==='cat'?' class="up"':' inputmode="decimal"')+'></td>';
+  }).join('')+'<td><button class="mini" onclick="this.closest(\'tr\').remove()">✕</button></td></tr>';
+}
+function addRep(){ var t=$('repTab'); t.insertAdjacentHTML('beforeend', repRow({type:'',cat:'SE'})); }
+function saveReps(){
+  var rows=[], bad=[];
+  document.querySelectorAll('#repTab tr').forEach(function(tr, i){
+    if (!i) return; var o={};
+    tr.querySelectorAll('input').forEach(function(inp){
+      var k=inp.getAttribute('data-k'), v=inp.value.trim();
+      if (k==='type'||k==='cat') o[k]=v.toUpperCase();
+      else if (k==='ldgDay'||k==='ldgNight'||k==='drops') o[k]=parseInt(v,10)||0;
+      else { var m=parseDur(v); if (isNaN(m)){ bad.push(v); m=0; } o[k]=m; }
+    });
+    if (!/^(SE|ME|MP)$/.test(o.cat)) o.cat='SE';
+    if (o.type) rows.push(o);
+  });
+  if (bad.length){ toast('Durée illisible : '+bad.join(', ')); return; }
+  api('saveReports', rows).then(function(d){ DATA=d; toast('Reports enregistrés ✓'); render(); }).catch(err);
+}
+
+/* =========================================================== Inscription (premier lancement) */
+function renderWelcome(){
+  var s=DATA.settings, cb='style="width:24px;min-height:24px;-webkit-appearance:checkbox;appearance:auto"';
+  $('app').innerHTML='<div class="card"><h3>Bienvenue 👋</h3><div class="hint">Trois questions et ton carnet est prêt. Tout reste modifiable dans les Réglages (⚙).</div>'+
+    '<label class="f">Ton nom (affiché sur le carnet et le PDF)</label><input id="w-name" value="'+esc(s.name||'')+'" placeholder="Prénom NOM">'+
+    '<label class="f">Ton adresse (obligatoire dans un carnet EASA)</label><input id="w-addr" value="'+esc(s.address||'')+'">'+
+    '<label class="f">N° de licence (facultatif)</label><input id="w-lic" class="up" value="'+esc(s.licence||'')+'">'+
+    '<h3 style="margin-top:18px">Ton activité</h3>'+
+    '<label class="f" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="w-secu" '+cb+(s.secuCiv?' checked':'')+'><span>💧 Je suis pilote de la <b>Sécurité civile</b> (ajoute la colonne « Largages »)</span></label>'+
+    '<label class="f" style="display:flex;gap:10px;align-items:center;margin-top:12px"><input type="checkbox" id="w-vsv" '+cb+(s.vsvIfr!==false?' checked':'')+'><span>Compter le <b>VSV</b> (nuages et sous capote) dans l\'IFR <small>(habitude militaire ; décoche pour la règle EASA stricte)</small></span></label>'+
+    '<br><button class="btn" onclick="saveWelcome()">C\'est parti</button></div>';
+}
+function saveWelcome(){
+  var n=$('w-name').value.trim(); if(!n){ toast('Indique ton nom'); return; }
+  api('saveSettings', {name:n, address:$('w-addr').value.trim(), licence:$('w-lic').value.trim().toUpperCase(), secuCiv:$('w-secu').checked, vsvIfr:$('w-vsv').checked, onboarded:true})
+    .then(function(d){ DATA=d; VIEW='home'; render(); toast('Carnet prêt ✓'); }).catch(err);
+}
+
+/* =========================================================== Réglages */
+function renderSettings(){
+  var s=DATA.settings;
+  var h='<div class="card"><h3>Pilote</h3>'+
+    '<label class="f">Nom affiché sur le carnet et le PDF</label><input id="s-name" value="'+esc(s.name)+'">'+
+    '<label class="f">Adresse (obligatoire dans un carnet EASA)</label><input id="s-addr" value="'+esc(s.address||'')+'">'+
+    '<label class="f">N° de licence (facultatif)</label><input id="s-lic" class="up" value="'+esc(s.licence||'')+'">'+
+    '<label class="f" style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" id="s-secu" style="width:24px;min-height:24px;-webkit-appearance:checkbox;appearance:auto" '+(s.secuCiv?'checked':'')+'><span>💧 Pilote de la Sécurité civile : ajouter la colonne <b>Largages</b></span></label>'+
+    '<label class="f" style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" id="s-vsv" style="width:24px;min-height:24px;-webkit-appearance:checkbox;appearance:auto" '+(s.vsvIfr!==false?'checked':'')+'><span>Compter le <b>VSV</b> (nuages et sous capote) dans l\'IFR</span></label>'+
+    '<div class="hint">Décoché = règle EASA stricte : seul le temps volé sous les règles IFR compte en IFR ; le temps sous capote reste dans sa colonne.</div>'+
+    '<label class="f">Nom CdB quand c\'est toi</label><input id="s-pic" class="up" value="'+esc(s.picSelf||'SELF')+'">'+
+    '<label class="f" style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" id="s-ia" style="width:24px;min-height:24px;-webkit-appearance:checkbox;appearance:auto" '+(s.instrAsPic?'checked':'')+'>'+
+    '<span>Compter aussi le temps instructeur en CdB (règle EASA FCL.050)</span></label>'+
+    '<div class="hint">Décoché = ta convention actuelle : temps instructeur seulement dans la colonne Instructeur.</div><br>'+
+    '<button class="btn" onclick="saveSet()">Enregistrer</button></div>';
+  var th=Number(s.threshold)||0.8, mo=s.model||'gemini-3.8-flash', models=['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite'];
+  h+='<div class="card"><h3>Lecteur automatique (IA Gemini)</h3>'+
+    '<label class="f">Clé API Gemini</label><div class="withbtn"><input id="s-key" type="password" autocomplete="off" placeholder="'+(s.hasKey?'•••••••• clé enregistrée':'colle ta clé AIza…')+'"><button type="button" class="mini" onclick="testKey()">Tester</button></div>'+
+    '<div class="hint">Crée ta clé sur <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> › « Create API key », et <b>active la facturation</b> de ton projet Google (compte quelques centimes par page lue) : en Europe, les conditions de Google exigent l\'offre payante pour ce type d\'usage, et tes documents ne servent alors pas à entraîner l\'IA. Laisse vide pour garder la clé actuelle.</div><div id="keyres" class="hint"></div>'+
+    '<label class="f">Modèle de lecture</label><select id="s-model">'+models.concat(models.indexOf(mo)<0?[mo]:[]).map(function(m){ return '<option'+(m===mo?' selected':'')+'>'+esc(m)+'</option>'; }).join('')+'</select>'+
+    '<div class="hint">« flash » = meilleur pour le manuscrit ; « flash-lite » = plus rapide, quotas plus larges. Si Google renomme ses modèles, l\'appli bascule seule sur un modèle disponible.</div>'+
+    '<label class="f">Ajout automatique au carnet</label>'+seg('th',[['0.9','Prudent'],['0.8','Équilibré'],['0.65','Confiant']],String(th===0.9||th===0.65?th:0.8))+
+    '<div class="hint">Une ligne lue est ajoutée directement si tous les contrôles sont bons ; sinon elle part dans « À vérifier ». Prudent = plus de vérifications manuelles.</div><br>'+
+    '<button class="btn" onclick="saveSet()">Enregistrer</button></div>';
+  var bk=DATA.backup||{name:'Carnet de vol',custom:false,url:'',warn:''};
+  h+='<div class="card"><h3>Sauvegarde</h3>'+pdfLine()+
+    '<div class="hint" style="margin-top:8px">À chaque vol enregistré, modifié ou supprimé, le PDF « Carnet de vol – '+esc(s.name)+'.pdf » est régénéré et remplace l\'ancien.</div>'+
+    '<label class="f">Dossier de dépôt du PDF</label>'+
+    '<div style="font-size:15px">📁 '+(bk.url?'<a href="'+esc(bk.url)+'" target="_blank">'+esc(bk.name)+'</a>':esc(bk.name))+(bk.custom?'':' <span class="hint">(par défaut)</span>')+'</div>'+
+    (bk.warn?'<div class="warn">⚠ '+esc(bk.warn)+'</div>':'')+
+    '<div class="hint" style="margin-top:6px">Tout ton carnet est dans ce dossier de <b>ton</b> Google Drive : les données (carnet-de-vol.json), le PDF, tes licences, les images importées et une copie de sécurité quotidienne (30 jours). Tu peux <b>déplacer ce dossier où tu veux dans ton Drive</b> : l\'appli le retrouve toute seule. Ne le renomme pas et ne supprime pas carnet-de-vol.json.</div></div>';
+  if (IS_GAS) h+='<div class="card"><h3>Importer mon carnet de l\'ancienne version</h3>'+
+    '<div class="hint">Tu utilisais la version « Google Apps Script » ? Ouvre ta feuille <b>Carnet de vol – base de données</b> dans Google Drive › Fichier › Télécharger › <b>Microsoft Excel (.xlsx)</b>, puis choisis ce fichier ici. Vols, lignes à vérifier, reports et fiches de licences sont repris ; rien n\'est importé deux fois.</div>'+
+    '<div class="pick" style="justify-content:flex-start"><label>📥 Choisir le fichier .xlsx<input type="file" id="oldXlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div><div id="oldRes" class="hint">'+(OLDRES||'')+'</div></div>';
+  if (IS_GAS && DATA.user) h+='<div class="card"><h3>Compte</h3><div style="font-size:15px">'+esc(DATA.user.displayName||'')+'<br><span class="hint">'+esc(DATA.user.emailAddress||'')+'</span></div><br>'+
+    '<button class="btn sec" onclick="signOut()">Se déconnecter</button><div class="hint" style="margin-top:10px">'+LEGAL_LINKS+'</div><div class="hint" style="margin-top:8px">Version '+esc(DATA.channel==='beta'?'bêta':'stable')+' · format des données v'+DATA_VERSION+'</div></div>';
+  h+='<div class="card hint">Saisie des durées : 1:30 · 1h30 · 130 · 1,5 · 90m. Les heures de bloc sont en UTC ; le total se calcule tout seul (passage de minuit géré).</div>';
+  $('app').innerHTML=h;
+  document.querySelectorAll('[data-seg="th"] button').forEach(function(b){ b.addEventListener('click', function(){
+    document.querySelectorAll('[data-seg="th"] button').forEach(function(x){ x.classList.toggle('on', x===b); }); }); });
+  var ox=$('oldXlsx'); if (ox) ox.addEventListener('change', function(){
+    var f=ox.files[0]; ox.value=''; if (!f) return;
+    $('oldRes').textContent='Lecture du fichier…';
+    OLDRES='';
+    readOldWorkbook(f).then(function(rows){
+      $('oldRes').textContent='Enregistrement dans ton Drive…';
+      return api('importOldVersion', rows);
+    }).then(function(d){
+      var n=d.importResult; DATA=d; fillLists();
+      OLDRES='<span class="ok">✓ '+n.flights+' vol(s), '+n.review+' ligne(s) à vérifier, '+n.reports+' report(s), '+n.documents+' fiche(s) de licence importés'+(n.skipped?' · '+n.skipped+' déjà présent(s)':'')+'.</span>'+(n.documents?' Les fichiers des licences restent dans ton ancien dossier Drive : ajoute-les de nouveau dans l\'onglet Licences si tu veux les avoir ici.':'');
+      toast('Import terminé ✓', 3000); render();
+    }).catch(function(e){ OLDRES='<span class="ko">'+esc(e.message||e)+'</span>'; render(); });
+  });
+}
+var OLDRES='', HDV=null;
+function importHdv(file){
+  var box=$('hdvRes'); HDV=null;
+  box.innerHTML='<div class="hint">Préparation…</div>';
+  readHdv(file, function(t,p){ var b=$('hdvRes'); if (b) b.innerHTML='<div class="hint">'+esc(t)+(p?' '+Math.round(p*100)+' %':'')+'</div>'; })
+  .then(function(r){
+    HDV=r; var b=$('hdvRes'); if (!b) return;
+    if (!r.rows.length){ b.innerHTML='<div class="warn">Aucune ligne « type / jour / nuit / total » trouvée. Vérifie qu\'il s\'agit bien du relevé HDV (page du tableau par type), ou envoie une photo plus nette.</div>'; return; }
+    var cnt=(DATA.reports||[]).length;
+    b.innerHTML='<div class="hint" style="margin:8px 0">'+(r.since?'Heures depuis le <b>'+frDate(r.since)+'</b>':'')+(r.at?' · relevé du '+frDate(r.at):'')+' · '+r.rows.length+' type(s) lus</div>'+
+      '<table class="t"><tr><th>Type</th><th>Jour</th><th>Nuit</th><th>Total</th><th></th></tr>'+
+      r.rows.map(function(x){ return '<tr><td><b>'+esc(x.type)+'</b></td><td>'+hm(x.jour)+'</td><td>'+hm(x.nuit)+'</td><td><b>'+hm(x.total)+'</b></td><td>'+(x.ok?(x.checked?'<span class="ok">✓ contrôlé</span>':'<span class="warnc">'+esc(x.note)+'</span>'):'<span class="ko">'+esc(x.note)+'</span>')+'</td></tr>'; }).join('')+
+      '<tr><td><b>TOTAL</b></td><td><b>'+hm(r.sumJour||0)+'</b></td><td><b>'+hm((r.sum||0)-(r.sumJour||0))+'</b></td><td><b>'+hm(r.sum||0)+'</b></td><td>'+(r.totalsOk?'<span class="ok">= totaux imprimés ✓</span>':'')+'</td></tr></table>'+
+      (r.totalsOk?'<div class="hint ok" style="margin-top:6px">✓ Toutes les lignes sont prouvées : la somme des heures de jour et la somme des totaux correspondent exactement aux totaux imprimés du relevé.</div>':'')+
+      r.warnings.map(function(w){ return '<div class="warn">⚠ '+esc(w)+'</div>'; }).join('')+
+      (cnt?'<div class="alert" style="margin-top:10px">Tu as déjà <b>'+cnt+' ligne(s) de reports</b>. Si elles couvrent la même période que ce relevé, choisis « Remplacer » pour ne pas compter les heures deux fois.</div>':'')+
+      '<div class="hint" style="margin:6px 0">Ces heures n\'indiquent pas la fonction (CdB, double…) : tu pourras la compléter dans « Totaux par type ». Évite aussi d\'importer ensuite, pour la même période, les pages manuscrites de ton carnet (heures comptées deux fois).</div>'+
+      '<div class="row" style="margin-top:8px">'+(cnt?'<button class="btn" onclick="applyHdv(true)">Remplacer mes reports</button><button class="btn sec" onclick="applyHdv(false)">Ajouter</button>':'<button class="btn" onclick="applyHdv(false)">Importer ces heures</button>')+'</div>';
+  }).catch(function(e){ var b=$('hdvRes'); if (b) b.innerHTML='<div class="warn">Lecture impossible : '+esc(e&&e.message?e.message:e)+'</div>'; });
+}
+function applyHdv(replace){
+  if (!HDV) return;
+  var label='HDV SIGAA'+(HDV.at?' du '+frDate(HDV.at):'')+(HDV.since?' (depuis le '+frDate(HDV.since)+')':'');
+  var rows=HDV.rows.filter(function(x){ return x.ok; }).map(function(x){
+    return {type:x.type, cat:catGuess_(x.type,'').cat, total:x.total, night:x.nuit, ifr:0, pic:0, copi:0, dual:0, instr:0, fstd:0, ldgDay:0, ldgNight:0, src:label};
+  });
+  if (replace && !confirm('Remplacer tes '+(DATA.reports||[]).length+' ligne(s) de reports par ce relevé ?')) return;
+  var all = replace ? rows : (DATA.reports||[]).concat(rows);
+  api('saveReports', all).then(function(d){ DATA=d; HDV=null; toast('Relevé importé : '+rows.length+' type(s) ✓', 3000); show('types'); }).catch(err);
+}
+var LEGAL_LINKS='<a href="mentions-legales.html" target="_blank">Mentions légales</a> · <a href="cgu.html" target="_blank">Conditions d\'utilisation</a> · <a href="confidentialite.html" target="_blank">Confidentialité</a>';
+function setFolder(reset){
+  var link=reset?'':($('s-folder')?$('s-folder').value.trim():'');
+  if (!reset && !link){ toast('Colle d\'abord le lien du dossier'); return; }
+  var b=$('folderBtn'); if (b){ b.disabled=true; b.textContent='Vérification…'; }
+  PDF_STATE='busy';
+  api('setBackupFolder', link).then(function(d){
+    DATA=d; PDF_STATE='ok'; render();
+    toast(reset?'Retour au dossier « Carnet de vol » ✓':'PDF déposé dans « '+(DATA.backup&&DATA.backup.name||'ton dossier')+' » ✓', 3500);
+  }).catch(function(e){ PDF_STATE='ok'; render(); toast('⚠ '+(e&&e.message?e.message:e), 6000); });
+}
+function saveSet(){
+  var s={name:$('s-name').value.trim()||'Pilote', address:$('s-addr').value.trim(), secuCiv:$('s-secu').checked, vsvIfr:$('s-vsv').checked, licence:$('s-lic').value.trim().toUpperCase(), picSelf:($('s-pic').value.trim()||'SELF').toUpperCase(), instrAsPic:$('s-ia').checked};
+  if ($('s-model')) { s.model=$('s-model').value; var on=document.querySelector('[data-seg="th"] button.on'); s.threshold=Number(on?on.getAttribute('data-val'):0.8);
+    var k=$('s-key').value.trim(); if (k) s.geminiKey=k; READER=null; }
+  api('saveSettings', s).then(function(d){ DATA=d; toast('Réglages enregistrés ✓'); render(); }).catch(err);
+}
+
+/* =========================================================== Formulaire vol */
+var LINK={};      // champs liés au temps total (nuit, IFR, nav…)
+var FN_MANUAL=false;
+function blank(){
+  var last=sorted(true).filter(function(f){return f.kind!=='SIM';})[0]||{};
+  return {id:'', kind:'FLT', date:todayIso(), depPlace:last.arrPlace||'', depTime:'', arrPlace:'', arrTime:'', type:last.type||'', reg:last.reg||'',
+    cat:last.cat||'SE', total:0, picName:DATA.settings.picSelf||'SELF', ldgDay:1, ldgNight:0, night:0, ifr:0, pic:0, copi:0, dual:0, instr:0,
+    xc:0, actInst:0, simInst:0, appNo:0, drops:0, appType:'', simType:'', fn:last.fn||'PIC', remarks:''};
+}
+function openForm(id, fromReview){
+  var f = id ? (fromReview ? DATA.review : DATA.flights).filter(function(x){return x.id===id;})[0] : null;
+  EDIT = f ? JSON.parse(JSON.stringify(f)) : blank();
+  if (fromReview && f){ EDIT.reviewId=f.id; EDIT.id=''; }
+  EDIT.fn = fnOf(EDIT);
+  LINK = {}; FN_MANUAL = false;
+  if (f){ ['night','ifr','xc'].forEach(function(k){ if (EDIT[k] && EDIT[k]===EDIT.total) LINK[k]=true; });
+    var exp=fnSplit(EDIT.fn, EDIT.total); ['pic','copi','dual','instr'].forEach(function(k){ if((EDIT[k]||0)!==exp[k]) FN_MANUAL=true; }); }
+  VIEW='form'; window.scrollTo(0,0);
+  document.querySelectorAll('nav button').forEach(function(b){ b.classList.remove('on'); });
+  render();
+}
+function fnSplit(fn, t){
+  var o={pic:0,copi:0,dual:0,instr:0};
+  if (fn==='PIC') o.pic=t; else if (fn==='COP') o.copi=t; else if (fn==='DUAL') o.dual=t;
+  else if (fn==='INSTR'){ o.instr=t; if (DATA.settings.instrAsPic) o.pic=t; }
+  return o;
+}
+function seg(name, opts, val){
+  return '<div class="seg" data-seg="'+name+'">'+opts.map(function(o){ return '<button type="button" data-val="'+o[0]+'" class="'+(o[0]===val?'on':'')+'">'+o[1]+'</button>'; }).join('')+'</div>';
+}
+function durField(id, label, withTotal){
+  return '<label class="f">'+label+'</label><div class="withbtn"><input id="'+id+'" inputmode="decimal" placeholder="0:00" value="'+hmb(EDIT[id])+'">'+
+    (withTotal?'<button type="button" class="mini'+(LINK[id]?' on':'')+'" data-link="'+id+'">= Total</button>':'')+'</div>';
+}
+function stepper(id, label){
+  return '<label class="f">'+label+'</label><div class="step"><button type="button" data-step="'+id+'" data-d="-1">−</button>'+
+    '<input id="'+id+'" inputmode="numeric" value="'+(EDIT[id]||0)+'"><button type="button" data-step="'+id+'" data-d="1">+</button></div>';
+}
+function renderForm(){
+  var e=EDIT, sim=e.kind==='SIM', h='';
+  if (e.reviewId) h+='<div class="alert">🔎 Correction d\'une ligne importée. Points à contrôler : <b>'+esc(e.doubts||'—')+'</b></div>';
+  if (e.src && srcInfo(e.src).img) h+='<div class="card"><h3>Ligne d\'origine</h3><div class="stripbox" id="srcBox"><canvas class="strip" id="srcStrip"></canvas></div><div class="hint">'+esc(srcInfo(e.src).file)+(srcInfo(e.src).page?' · page '+esc(srcInfo(e.src).page):'')+' · <a href="#" onclick="toggleFull(event)">page entière</a></div></div>';
+  h+='<div class="card">'+seg('kind',[['FLT','✈ Vol'],['SIM','🖥 Simulateur']],e.kind)+
+     '<label class="f">Date</label><input type="date" id="date" value="'+esc(e.date)+'">'+
+     '<div class="hint">Un vol oublié ? Mets simplement sa date : il se range au bon endroit et tous les totaux sont recalculés.</div>';
+  if (sim){
+    h+='<label class="f">Type de simulateur (FSTD)</label><input id="simType" list="dl-sim" class="up" value="'+esc(e.simType)+'" placeholder="DA42 FNPT II">'+
+       durField('total','Durée de la session')+'</div>';
+  } else {
+    h+='<div class="row"><div><label class="f">Départ</label><input id="depPlace" list="dl-place" class="up" value="'+esc(e.depPlace)+'" placeholder="LFMY"></div>'+
+       '<div><label class="f">Heure (UTC)</label><input type="time" id="depTime" value="'+esc(e.depTime)+'"></div></div>'+
+       '<div class="row"><div><label class="f">Arrivée</label><input id="arrPlace" list="dl-place" class="up" value="'+esc(e.arrPlace)+'" placeholder="LFMY"></div>'+
+       '<div><label class="f">Heure (UTC)</label><input type="time" id="arrTime" value="'+esc(e.arrTime)+'"></div></div>'+
+       '<label class="f">Temps de vol total</label><input id="total" inputmode="decimal" placeholder="1:30" value="'+hmb(e.total)+'" style="font-weight:800;font-size:20px">'+
+       '<div class="hint" id="totHint">Calculé avec les heures de bloc, ou à saisir directement.</div></div>';
+
+    h+='<div class="card"><h3>Avion</h3><div class="row"><div><label class="f">Type</label><input id="type" list="dl-type" class="up" value="'+esc(e.type)+'" placeholder="DA42"></div>'+
+       '<div><label class="f">Immatriculation</label><input id="reg" list="dl-reg" class="up" value="'+esc(e.reg)+'" placeholder="F-HxxX"></div></div>'+
+       '<label class="f">Catégorie</label>'+seg('cat',[['SE','Mono SE'],['ME','Multi ME'],['MP','Multi-pilote']],e.cat)+'</div>';
+
+    h+='<div class="card"><h3>Fonction</h3>'+seg('fn',[['PIC','CdB'],['COP','Copilote'],['DUAL','Double cde'],['INSTR','Instructeur']],e.fn)+
+       '<label class="f">Nom du commandant de bord</label><input id="picName" list="dl-pic" class="up" value="'+esc(e.picName)+'">'+
+       '<div class="row"><div>'+stepper('ldgDay','Atterrissages jour')+'</div><div>'+stepper('ldgNight','Atterrissages nuit')+'</div></div>'+
+       (secu()?'<div class="row"><div>'+stepper('drops','💧 Largages')+'</div><div></div></div>':'')+'</div>';
+
+    h+='<div class="card"><h3>Conditions</h3><div class="row"><div>'+durField('night','Nuit',true)+'</div><div>'+durField('ifr','IFR',true)+'</div></div>'+
+       '<details'+(e.xc||e.actInst||e.simInst||e.appNo?' open':'')+'><summary>Plus de détails (navigation, capote, approches)</summary>'+
+       durField('xc','Navigation (cross-country)',true)+
+       '<div class="row"><div>'+durField('actInst','VSV dans les nuages (IMC)')+'</div><div>'+durField('simInst','VSV sous capote')+'</div></div>'+
+       (vsvIfr()?'<div class="hint">Le VSV (nuages ou capote) compte automatiquement dans l\'IFR (réglable dans ⚙).</div>':'')+
+       '<div class="row"><div>'+stepper('appNo','Approches IFR')+'</div><div><label class="f">Type d\'approche</label><input id="appType" list="dl-app" class="up" value="'+esc(e.appType)+'" placeholder="ILS"></div></div>'+
+       '</details>'+
+       '<details'+(FN_MANUAL?' open':'')+'><summary>Ventilation des fonctions (automatique)</summary>'+
+       '<div class="row"><div>'+durField('pic','CdB (PIC)')+'</div><div>'+durField('copi','Copilote')+'</div></div>'+
+       '<div class="row"><div>'+durField('dual','Double commande')+'</div><div>'+durField('instr','Instructeur')+'</div></div>'+
+       '<div class="hint">Remplie toute seule selon la fonction choisie. Tu peux la modifier pour un vol mixte (ex. 1:00 DC puis 0:30 solo).</div></details>'+
+       '<div id="warn"></div></div>';
+  }
+  h+='<div class="card"><h3>Remarques</h3><textarea id="remarks" rows="2" placeholder="Mission, équipage, exercice, visa…">'+esc(e.remarks)+'</textarea></div>';
+  h+='<button class="btn" id="saveBtn">'+(e.reviewId?'Valider et ajouter au carnet':e.id?'Enregistrer les modifications':'Enregistrer le vol')+'</button>';
+  h+='<button class="btn sec" style="margin-top:8px" onclick="show(\''+(e.reviewId?'review':'log')+'\')">Annuler</button>';
+  if (e.id) h+='<button class="btn del" id="delBtn">Supprimer cette entrée</button>';
+  $('app').innerHTML=h;
+  bindForm();
+  if (!sim) { refreshAuto(false); }
+  if (e.src && srcInfo(e.src).img) drawStrip($('srcStrip'), srcInfo(e.src), false);
+}
+function val(id){ var el=$(id); return el?el.value:''; }
+function readForm(){
+  var e=EDIT;
+  e.date=val('date');
+  e.remarks=val('remarks').trim();
+  if (e.kind==='SIM'){ e.simType=val('simType').trim().toUpperCase(); e.total=parseDur(val('total')); return; }
+  ['depPlace','arrPlace','type','reg','picName','appType'].forEach(function(k){ e[k]=val(k).trim().toUpperCase(); });
+  e.depTime=val('depTime'); e.arrTime=val('arrTime');
+  ['total','night','ifr','xc','actInst','simInst','pic','copi','dual','instr'].forEach(function(k){ e[k]=parseDur(val(k)); });
+  ['ldgDay','ldgNight','appNo','drops'].forEach(function(k){ e[k]=$(k)?Math.max(0,parseInt(val(k),10)||0):(Number(e[k])||0); });
+}
+function setDur(id, min){ var el=$(id); if (el) el.value=hmb(min); }
+function blockMinutes(){
+  var a=val('depTime'), b=val('arrTime'); if(!a||!b) return null;
+  var x=a.split(':'), y=b.split(':'); var d=(Number(y[0])*60+Number(y[1]))-(Number(x[0])*60+Number(x[1]));
+  if (d<=0) d+=1440; return d;
+}
+function refreshAuto(fromBlock){
+  if (EDIT.kind==='SIM') return;
+  if (fromBlock){ var b=blockMinutes(); if (b!=null) setDur('total', b); }
+  var t=parseDur(val('total')); if (isNaN(t)) t=0;
+  Object.keys(LINK).forEach(function(k){ if (LINK[k]) setDur(k,t); });
+  if (!FN_MANUAL){ var s=fnSplit(EDIT.fn,t); setDur('pic',s.pic); setDur('copi',s.copi); setDur('dual',s.dual); setDur('instr',s.instr); }
+  var b2=blockMinutes();
+  $('totHint').innerHTML = b2!=null ? 'Heures de bloc : '+hm(b2)+(b2!==t?' · <b>total saisi différent</b>':' ✓') : 'Calculé avec les heures de bloc, ou à saisir directement.';
+  checkWarn();
+}
+function checkWarn(){
+  var w=$('warn'); if(!w) return; readForm(); var e=EDIT, msgs=[];
+  ['night','ifr','xc','actInst','simInst'].forEach(function(k){ if (e[k]>e.total) msgs.push({night:'Nuit',ifr:'IFR',xc:'Navigation',actInst:'IMC',simInst:'Capote'}[k]+' > temps total'); });
+  if (e.pic+e.copi+e.dual+e.instr > e.total*(DATA.settings.instrAsPic&&e.instr?2:1)) msgs.push('Ventilation des fonctions > temps total');
+  ['total','night','ifr','xc','actInst','simInst','pic','copi','dual','instr'].forEach(function(k){ if (isNaN(e[k])) msgs.push('Durée illisible : '+k); });
+  w.innerHTML = msgs.map(function(m){ return '<div class="warn">⚠ '+esc(m)+'</div>'; }).join('');
+}
+function bindForm(){
+  document.querySelectorAll('[data-seg]').forEach(function(sg){
+    var name=sg.getAttribute('data-seg');
+    sg.querySelectorAll('button').forEach(function(b){ b.addEventListener('click', function(){
+      readForm(); EDIT[name]=b.getAttribute('data-val');
+      if (name==='kind'){ renderForm(); return; }
+      sg.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x===b); });
+      if (name==='fn'){
+        FN_MANUAL=false;
+        var self=DATA.settings.picSelf||'SELF', pn=$('picName');
+        if ((EDIT.fn==='PIC'||EDIT.fn==='INSTR') && pn) pn.value=self;
+        if ((EDIT.fn==='DUAL'||EDIT.fn==='COP') && pn && pn.value===self) { pn.value=''; pn.placeholder='Nom du CdB / instructeur'; }
+        refreshAuto(false);
+      }
+    }); });
+  });
+  document.querySelectorAll('[data-step]').forEach(function(b){ b.addEventListener('click', function(){
+    var el=$(b.getAttribute('data-step')); el.value=Math.max(0,(parseInt(el.value,10)||0)+Number(b.getAttribute('data-d')));
+  }); });
+  document.querySelectorAll('[data-link]').forEach(function(b){ b.addEventListener('click', function(){
+    var k=b.getAttribute('data-link'); LINK[k]=!LINK[k]; b.classList.toggle('on', LINK[k]);
+    if (LINK[k]) setDur(k, parseDur(val('total'))||0); else setDur(k,0);
+    checkWarn();
+  }); });
+  ['depTime','arrTime'].forEach(function(id){ var el=$(id); if(el) el.addEventListener('change', function(){ refreshAuto(true); }); });
+  var tot=$('total'); if (tot){ tot.addEventListener('input', function(){ refreshAuto(false); });
+    tot.addEventListener('blur', function(){ var v=parseDur(tot.value); if(!isNaN(v)) tot.value=hmb(v); }); }
+  ['night','ifr','xc','actInst','simInst','pic','copi','dual','instr'].forEach(function(id){ var el=$(id); if(!el) return;
+    el.addEventListener('input', function(){
+      if (LINK[id]){ LINK[id]=false; var lb=document.querySelector('[data-link="'+id+'"]'); if(lb) lb.classList.remove('on'); }
+      if (['pic','copi','dual','instr'].indexOf(id)>=0) FN_MANUAL=true;
+      checkWarn();
+    });
+    el.addEventListener('blur', function(){ var v=parseDur(el.value); if(!isNaN(v)) el.value=hmb(v); });
+  });
+  var ty=$('type'); if (ty) ty.addEventListener('change', function(){
+    var c=catForType(ty.value); if (c){ EDIT.cat=c; document.querySelectorAll('[data-seg="cat"] button').forEach(function(x){ x.classList.toggle('on', x.getAttribute('data-val')===c); }); }
+  });
+  $('saveBtn').addEventListener('click', submit);
+  var del=$('delBtn'); if (del) del.addEventListener('click', function(){
+    if (!confirm('Supprimer définitivement cette entrée ?')) return;
+    busy(true);
+    api('deleteFlight', EDIT.id).then(function(d){ DATA=d; fillLists(); busy(false); toast('Entrée supprimée'); show('log'); }).catch(err);
+  });
+}
+function submit(){
+  readForm(); var e=EDIT, errs=[];
+  if (!e.date) errs.push('la date');
+  if (isNaN(e.total) || e.total<=0) errs.push(e.kind==='SIM'?'la durée de la session':'le temps de vol total');
+  if (e.kind!=='SIM' && !e.type) errs.push('le type d\'avion');
+  ['night','ifr','xc','actInst','simInst','pic','copi','dual','instr'].forEach(function(k){ if (isNaN(e[k])) errs.push('une durée illisible ('+k+')'); });
+  if (errs.length){ toast('Il manque '+errs.join(', ')); return; }
+  if (e.date > todayIso() && !confirm('Date dans le futur ('+frDate(e.date)+'). Enregistrer quand même ?')) return;
+  var dup = findDup(e);
+  if (dup && !confirm('Ce vol existe peut-être déjà : '+frDate(dup.date)+' '+(dup.reg||dup.type)+(dup.depTime?' décollage '+dup.depTime:'')+' ('+hm(dup.total)+').\nEnregistrer quand même ?')) return;
+  var out={};
+  ['id','kind','date','depPlace','depTime','arrPlace','arrTime','type','reg','cat','total','picName','ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','xc','actInst','simInst','appNo','drops','appType','simType','fn','remarks','src','reviewId']
+    .forEach(function(k){ var v=e[k]; out[k]=(v==null||(typeof v==='number'&&isNaN(v)))?'':v; });
+  if (e.kind==='SIM'){ ['depPlace','depTime','arrPlace','arrTime','type','reg','cat','picName','appType','fn'].forEach(function(k){ out[k]=''; });
+    ['ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','xc','actInst','simInst','appNo','drops'].forEach(function(k){ out[k]=0; }); out.type=e.simType; }
+  busy(true);
+  api('saveFlight', out).then(function(d){
+    DATA=d; fillLists(); busy(false);
+    if (e.reviewId){ toast('Ligne validée ✓'); show(DATA.review.length?'review':'import'); return; }
+    toast(e.id?'Vol modifié ✓':'Vol enregistré ✓'); show('home');
+  }).catch(err);
+}
+function busy(on){ var b=$('saveBtn'); if (b){ b.disabled=on; b.textContent=on?'Enregistrement…':(EDIT&&EDIT.id?'Enregistrer les modifications':'Enregistrer le vol'); } }
+function err(e){ busy(false); toast('Erreur : '+(e&&e.message?e.message:e), 4000); }
+
+/* =========================================================== Sauvegarde PDF */
+var pdfQueued=false, pdfRunning=false;
+function backup(){
+  if (pdfRunning){ pdfQueued=true; return; }
+  pdfRunning=true; PDF_STATE='busy'; if (VIEW==='home'||VIEW==='settings') render();
+  api('backupPdf').then(function(p){
+    DATA.pdf=p; PDF_STATE='ok'; pdfRunning=false;
+    if (pdfQueued){ pdfQueued=false; backup(); return; }
+    if (VIEW==='home'||VIEW==='settings') render();
+    if (p.folder && DATA.backup){ DATA.backup.name=p.folder; DATA.backup.warn=p.warn||''; }
+    toast(p.demo?'PDF simulé (mode démo)':p.warn?'⚠ '+p.warn:'PDF de sauvegarde mis à jour'+(p.folder?' dans « '+p.folder+' »':'')+' ✓', p.warn?6000:2200);
+  }).catch(function(e){ pdfRunning=false; PDF_STATE='err'; if (VIEW==='home'||VIEW==='settings') render(); toast('PDF non sauvegardé : '+(e&&e.message?e.message:e),4000); });
+}
+
+/* =========================================================== Lecteur automatique d'archives */
+var PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+var GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
+var MAX_SIDE = 2600;           // px : assez pour lire du manuscrit, assez léger pour l'envoi
+var READER = null;             // configuration (clé, modèle, consignes) chargée depuis le serveur
+var IMP = { running:false, paused:false, stop:false, files:[], nFiles:0, iFile:0, curFile:'', curPage:'', nPages:0,
+  stats:{pages:0, added:0, review:0, dupes:0, skipped:0, errors:0}, log:[], status:'', defaultYear:'',
+  model:'', viaServer:false, gap:1500, lastCall:0, lastDate:'', pendingLeft:null, wake:null, history:null };
+var IMGCACHE = {};
+
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+function srcInfo(src){ try { var o = typeof src==='string' ? JSON.parse(src) : (src||{}); return o||{}; } catch(e){ return {}; } }
+function acftKey(s){ return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+
+/* Doublon pour la saisie manuelle : même date + même avion + même heure de décollage (sinon même durée). */
+function findDup(e){
+  if (e.kind==='SIM') return null;
+  var list=(DATA.flights||[]).concat(DATA.review||[]);
+  for (var i=0;i<list.length;i++){
+    var f=list[i];
+    if (f.id && (f.id===e.id || f.id===e.reviewId)) continue;
+    if (f.date!==e.date || f.kind==='SIM') continue;
+    var ra=acftKey(f.reg), rb=acftKey(e.reg), ta=acftKey(f.type), tb=acftKey(e.type);
+    var sameA = (ra&&rb) ? ra===rb : (ta&&tb ? ta===tb : true);
+    if (!sameA) continue;
+    if (e.depTime && f.depTime){ if (e.depTime===f.depTime) return f; continue; }
+    if (Number(f.total)===Number(e.total)) return f;
+  }
+  return null;
+}
+
+function getReader(force){
+  if (READER && !force) return Promise.resolve(READER);
+  return api('getReaderConfig').then(function(c){ READER=c; return c; });
+}
+
+/* ---------- Écran Import ---------- */
+function renderImport(){
+  var hasKey = DATA.settings.hasKey || !IS_GAS;
+  var iOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  var nr=(DATA.review||[]).length;
+  var h='';
+  if (!hasKey) h+='<div class="alert">🔑 Pour lire automatiquement les pages manuscrites, ajoute d\'abord ta clé de lecture dans <a href="#" onclick="show(\'settings\');return false">Réglages</a>.</div>';
+  if (nr) h+='<div class="alert" onclick="show(\'review\')">🔎 <b>'+nr+' ligne(s) à vérifier</b> <u>ouvrir</u></div>';
+  h+='<div class="card"><h3>Importer des archives de carnet</h3>'+
+     '<div class="drop" id="drop"><b>Photos, scans ou PDF de pages de carnet</b><br>manuscrites ou imprimées, même de mauvaise qualité'+
+     (iOS?'':'<br><span style="font-size:12px">Glisse ici des fichiers ou un dossier entier</span>')+
+     '<div class="pick">'+
+       '<label>📄 Fichiers<input type="file" id="pkFiles" multiple accept="image/*,application/pdf,.pdf,.heic,.heif"></label>'+
+       (iOS?'<label>📸 Photo<input type="file" id="pkCam" accept="image/*" capture="environment"></label>':'<label>📁 Dossier<input type="file" id="pkDir" webkitdirectory multiple></label>')+
+     '</div></div>'+
+     '<div class="row"><div><label class="f">Année si non écrite (facultatif)</label><input id="defYear" inputmode="numeric" placeholder="ex. 2012" value="'+esc(IMP.defaultYear)+'"></div></div>'+
+     '<div class="hint">Les fichiers sont lus dans l\'ordre de leur nom (classe-les dans l\'ordre chronologique : 001, 002…). Une page déjà importée n\'est jamais relue ; les vols déjà présents (même date, même avion, même heure de décollage) ne sont pas recréés.</div></div>';
+  h+='<div class="card" id="impCard"'+(IMP.running||IMP.log.length?'':' style="display:none"')+'><h3>Progression</h3>'+
+     '<div id="impStatus" class="hint"></div><div class="bar"><i id="impBar"></i></div>'+
+     '<div class="stats" id="impStats"></div>'+
+     '<div class="row" style="margin-top:10px" id="impBtns"></div>'+
+     '<div class="ilog" id="impLog"></div></div>';
+  h+='<div class="card"><h3>Relevé d\'heures militaire (HDV SIGAA)</h3>'+
+     '<div class="hint">Le PDF « HDV Personnel Aéronef » (ou sa photo) est lu <b>par l\'outil lui-même</b>, sans service extérieur : heures de jour, de nuit et totaux par type d\'avion, contrôlés ligne par ligne, puis ajoutés à tes reports.</div>'+
+     '<div class="pick" style="justify-content:flex-start"><label>🎖️ Choisir le relevé HDV<input type="file" id="pkHdv" accept="application/pdf,.pdf,image/*"></label></div><div id="hdvRes"></div></div>';
+  h+='<button class="btn sec" onclick="loadHistory()">Historique des imports</button><div id="hist"></div>';
+  $('app').innerHTML=h;
+  bindImport();
+  var ph=$('pkHdv'); if (ph) ph.addEventListener('change', function(){ var f=ph.files[0]; ph.value=''; if (f) importHdv(f); });
+  updateImportUI();
+}
+function bindImport(){
+  ['pkFiles','pkDir','pkCam'].forEach(function(id){ var el=$(id); if (el) el.addEventListener('change', function(){ addFiles(el.files); el.value=''; }); });
+  var dy=$('defYear'); dy.addEventListener('input', function(){ IMP.defaultYear=dy.value.replace(/[^\d]/g,'').slice(0,4); });
+  var dz=$('drop');
+  ['dragenter','dragover'].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+  ['dragleave','drop'].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+  dz.addEventListener('drop', function(e){
+    var items=e.dataTransfer.items, entries=[];
+    if (items && items.length && items[0].webkitGetAsEntry){
+      for (var i=0;i<items.length;i++){ var en=items[i].webkitGetAsEntry(); if (en) entries.push(en); }
+      walkEntries(entries).then(addFiles);
+    } else addFiles(e.dataTransfer.files);
+  });
+}
+function walkEntries(entries){
+  var out=[];
+  function walk(en, path){
+    if (en.isFile) return new Promise(function(ok){ en.file(function(f){ try{ f.relPath=path+f.name; }catch(e){} out.push(f); ok(); }, function(){ ok(); }); });
+    if (en.isDirectory) return new Promise(function(ok){
+      var rd=en.createReader(), all=[];
+      (function next(){ rd.readEntries(function(list){ if (!list.length){ Promise.all(all.map(function(x){ return walk(x, path+en.name+'/'); })).then(ok); } else { all=all.concat(Array.prototype.slice.call(list)); next(); } }, function(){ ok(); }); })();
+    });
+    return Promise.resolve();
+  }
+  return Promise.all(entries.map(function(en){ return walk(en,''); })).then(function(){ return out; });
+}
+function isUsable(f){ return /^image\//.test(f.type) || f.type==='application/pdf' || /\.(pdf|jpe?g|png|heic|heif|webp|tiff?|bmp|gif)$/i.test(f.name); }
+function addFiles(list){
+  var files=Array.prototype.slice.call(list||[]).filter(isUsable);
+  if (!files.length){ toast('Aucune image ni PDF dans la sélection'); return; }
+  files.sort(function(a,b){ var x=a.relPath||a.webkitRelativePath||a.name, y=b.relPath||b.webkitRelativePath||b.name; return x.localeCompare(y, 'fr', {numeric:true, sensitivity:'base'}); });
+  IMP.files=IMP.files.concat(files); IMP.nFiles+=files.length;
+  toast(files.length+' fichier(s) ajouté(s) à la file');
+  runImport();
+}
+function updateImportUI(){
+  if (VIEW!=='import') return;
+  var card=$('impCard'); if (!card) return;
+  if (IMP.running || IMP.log.length) card.style.display='';
+  var s=IMP.stats;
+  $('impStatus').innerHTML = IMP.running
+    ? (IMP.paused?'⏸ En pause · ':'')+'Fichier '+Math.min(IMP.iFile,IMP.nFiles)+' / '+IMP.nFiles+' — <b>'+esc(IMP.curFile)+'</b>'+(IMP.curPage?' · page '+esc(IMP.curPage):'')+'<br>'+esc(IMP.status)
+    : (IMP.log.length?'Terminé. '+esc(IMP.status):'');
+  var pct = IMP.nFiles ? Math.round(100*Math.max(0,IMP.iFile-1+(IMP.nPages?Number(IMP.curPage||0)/IMP.nPages:0))/IMP.nFiles) : 0;
+  if (!IMP.running && IMP.log.length) pct=100;
+  $('impBar').style.width=pct+'%';
+  $('impStats').innerHTML='<div><b>'+s.pages+'</b>pages lues</div><div><b class="ok">'+s.added+'</b>vols ajoutés</div><div><b>'+s.review+'</b>à vérifier</div><div><b>'+(s.dupes+s.skipped)+'</b>doublons / déjà lus</div>';
+  $('impBtns').innerHTML = IMP.running
+    ? '<button class="btn sec" onclick="IMP.paused=!IMP.paused;updateImportUI()">'+(IMP.paused?'▶ Reprendre':'⏸ Pause')+'</button><button class="btn sec" onclick="stopImport()">■ Arrêter</button>'
+    : ((DATA.review||[]).length?'<button class="btn" onclick="show(\'review\')">Vérifier '+DATA.review.length+' ligne(s)</button>':'');
+  $('impLog').innerHTML=IMP.log.slice(0,80).map(function(l){ return '<div class="'+(l.cls||'')+'">'+l.html+'</div>'; }).join('');
+}
+function stopImport(){ if (confirm('Arrêter l\'import ? Les pages déjà lues sont enregistrées ; tu pourras relancer avec les mêmes fichiers, elles seront sautées.')){ IMP.stop=true; IMP.paused=false; IMP.files=[]; } }
+function logLine(html, cls){ IMP.log.unshift({html:html, cls:cls}); if (IMP.log.length>400) IMP.log.pop(); updateImportUI(); }
+function setStatus(t){ IMP.status=t; updateImportUI(); }
+function loadHistory(){
+  api('importLog', 300).then(function(rows){
+    var h='<div class="card"><h3>Historique ('+rows.length+' pages)</h3><div class="ilog" style="max-height:none">'+
+      (rows.length?rows.map(function(r){ return '<div class="'+(r.status==='erreur'?'ko':'')+'">'+esc(r.when)+' · '+esc(r.file)+(r.page?' p'+esc(r.page):'')+' — <b>'+esc(r.status)+'</b> · '+r.read+' lus · '+r.added+' ajoutés · '+r.review+' à vérif. · '+r.dupes+' doublons'+(r.message?' · '+esc(r.message):'')+'</div>'; }).join(''):'<div>Aucun import pour l\'instant.</div>')+
+      '</div></div>';
+    var el=$('hist'); if (el) el.innerHTML=h;
+  }).catch(err);
+}
+
+/* ---------- Boucle d'import ---------- */
+function QuotaDay(msg){ this.message=msg; this.quotaDay=true; }
+function Fatal(msg){ this.message=msg; this.fatal=true; }
+async function runImport(){
+  if (IMP.running) return;
+  IMP.running=true; IMP.stop=false; IMP.paused=false; IMP.iFile=Math.max(0, IMP.nFiles-IMP.files.length);
+  IMP.stats={pages:0, added:0, review:0, dupes:0, skipped:0, errors:0};
+  wakeOn(); updateImportUI(); if (VIEW==='home') render();
+  try {
+    await getReader(true);
+    if (IS_GAS && !READER.key) throw new Fatal('Clé Gemini manquante : ajoute-la dans Réglages.');
+    while (IMP.files.length && !IMP.stop){
+      var file=IMP.files.shift(); IMP.iFile++; IMP.curFile=file.relPath||file.webkitRelativePath||file.name; IMP.curPage=''; IMP.nPages=0;
+      try { await processFile(file); }
+      catch(e){
+        if (e && (e.quotaDay || e.fatal)) { IMP.files.unshift(file); IMP.iFile--; throw e; }
+        IMP.stats.errors++; logLine('❌ '+esc(IMP.curFile)+' — '+esc(e&&e.message?e.message:e), 'ko');
+      }
+    }
+    if (IMP.pendingLeft && !IMP.stop) await flushLeft();
+    setStatus(IMP.stop ? 'Import arrêté.' : 'Import terminé : '+IMP.stats.added+' vol(s) ajouté(s), '+IMP.stats.review+' à vérifier, '+(IMP.stats.dupes+IMP.stats.skipped)+' doublon(s) ou page(s) déjà lue(s)'+(IMP.stats.errors?', '+IMP.stats.errors+' erreur(s)':'')+'.');
+  } catch(e){
+    var m=e&&e.message?e.message:String(e);
+    setStatus((e&&e.quotaDay?'⏳ ':'⛔ ')+m);
+    logLine((e&&e.quotaDay?'⏳ ':'⛔ ')+esc(m), 'ko');
+    if (e && e.quotaDay) toast('Quota Gemini du jour atteint : relance l\'import demain avec les mêmes fichiers, rien ne sera relu deux fois.', 7000);
+    IMP.files=[];
+  }
+  IMP.running=false; wakeOff();
+  try { DATA=await api('getData'); fillLists(); } catch(e){}
+  render(); updateImportUI();
+  if (IMP.stats.added||IMP.stats.review) schedulePdf();
+}
+async function waitIfPaused(){ while (IMP.paused && !IMP.stop) await sleep(400); }
+
+async function processFile(file){
+  setStatus('Ouverture du fichier…');
+  var buf=await file.arrayBuffer();
+  var hash=await sha(buf, file);
+  var isPdf = file.type==='application/pdf' || /\.pdf$/i.test(file.name);
+  var pdf=null, n=1;
+  if (isPdf){ var lib=await loadPdfLib(); pdf=await lib.getDocument({data:new Uint8Array(buf.slice(0))}).promise; n=pdf.numPages; }
+  IMP.nPages=n;
+  var ids=[]; for (var i=1;i<=n;i++) ids.push(hash+'#'+i);
+  var done=await api('importStatus', ids);
+  for (var p=1; p<=n && !IMP.stop; p++){
+    await waitIfPaused(); if (IMP.stop) break;
+    IMP.curPage=n>1?p+' / '+n:''; var id=ids[p-1];
+    if (done[id]){ IMP.stats.skipped++; logLine('↷ '+esc(IMP.curFile)+(n>1?' p'+p:'')+' — déjà importée, sautée'); continue; }
+    try {
+      setStatus('Préparation de l\'image…');
+      var img = isPdf ? canvasImg(await renderPdfPage(pdf,p)) : await imageFromFile(file, buf);
+      var r = await readPage(img);
+      IMP.stats.pages++;
+      var meta={pageId:id, fileName:IMP.curFile, pageNo:n>1?p:'', img:img};
+      var side=(r.ex.pageSide||'').toLowerCase();
+      if (side==='right' && IMP.pendingLeft){
+        var L=IMP.pendingLeft; IMP.pendingLeft=null;
+        await ingest(L.meta, mergeSides(L.ex, r.ex), {extraPageIds:[id], extraPageNo:meta.pageNo||meta.fileName, label:'pages gauche + droite fusionnées'});
+        continue;
+      }
+      if (IMP.pendingLeft) await flushLeft();
+      if (side==='left'){ IMP.pendingLeft={meta:meta, ex:r.ex}; logLine('◧ '+esc(IMP.curFile)+(meta.pageNo?' p'+meta.pageNo:'')+' — page de gauche lue, j\'attends la page de droite…'); continue; }
+      await ingest(meta, r.ex, {label: r.passes>1?'relue 2 fois':''});
+    } catch(e){
+      if (e && (e.quotaDay || e.fatal)) throw e;
+      IMP.stats.errors++;
+      var m=e&&e.message?e.message:String(e);
+      logLine('❌ '+esc(IMP.curFile)+(n>1?' p'+p:'')+' — '+esc(m), 'ko');
+      try { await api('logImportError', id, IMP.curFile, n>1?p:'', m); } catch(x){}
+    }
+  }
+  if (pdf) try { pdf.destroy(); } catch(e){}
+}
+async function flushLeft(){
+  var L=IMP.pendingLeft; IMP.pendingLeft=null;
+  await ingest(L.meta, L.ex, {label:'page de gauche seule (pas de page de droite)'});
+}
+/* Fusion d'une double page photographiée en 2 fois : les lignes sont appariées par leur numéro. */
+function mergeSides(left, right){
+  var out=JSON.parse(JSON.stringify(left)); out.pageSide='full';
+  var byLine={}; (right.rows||[]).forEach(function(r,i){ byLine[r.line||i+1]=r; });
+  out.rows=(left.rows||[]).map(function(l,i){
+    var r=byLine[l.line||i+1]||{}, m={};
+    for (var k in r) m[k]=r[k];
+    for (var k2 in l) if (l[k2]!=='' && l[k2]!=null && !(Array.isArray(l[k2])&&!l[k2].length)) m[k2]=l[k2];
+    m.confidence=Math.min(Number(l.confidence)||0.7, Number(r.confidence)||0.7);
+    m.uncertainFields=(l.uncertainFields||[]).concat(r.uncertainFields||[]);
+    if (!r.line) m.uncertainFields.push('page de droite non appariée');
+    return m;
+  });
+  out.printedTotals = (right.printedTotals && right.printedTotals.pageTotalTime) ? right.printedTotals : left.printedTotals;
+  return out;
+}
+async function ingest(meta, ex, opt){
+  setStatus('Contrôles et enregistrement…');
+  var payload={pageId:meta.pageId, extraPageIds:opt.extraPageIds||[], extraPageNo:opt.extraPageNo||'', fileName:meta.fileName, pageNo:meta.pageNo,
+    extraction:ex, image:meta.img.dataUrl && meta.img.dataUrl.length<9e6 ? meta.img.dataUrl : '',
+    ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}};
+  var res=await api('ingestPage', payload);
+  if (res.lastDate) IMP.lastDate=res.lastDate;
+  IMP.stats.added+=res.added; IMP.stats.review+=res.review; IMP.stats.dupes+=res.dupes;
+  var where=esc(meta.fileName)+(meta.pageNo?' p'+meta.pageNo:'');
+  if (res.status==='ignorée') logLine('○ '+where+' — ignorée ('+esc(res.message||'')+')');
+  else if (res.status==='déjà importée') { IMP.stats.skipped++; logLine('↷ '+where+' — déjà importée'); }
+  else logLine('✓ '+where+' — <b>'+res.added+'</b> ajouté(s) · <b>'+res.review+'</b> à vérifier · '+res.dupes+' doublon(s)'+
+    (res.totalCheck==='ok'?' · <span class="ok">total de page ✓</span>':res.totalCheck==='écart'?' · <span class="ko">écart avec le total de page</span>':'')+
+    (opt.label?' · '+esc(opt.label):''), res.review?'':'ok');
+  if (res.added || res.review){ DATA.review=DATA.review||[]; var nb=$('nbadge'); if (nb){ var c=Number(nb.textContent||0)+res.review; nb.textContent=c; nb.classList.toggle('hidden',!c); } }
+}
+
+/* ---------- Lecture d'une page : 1re lecture, contrôle à blanc, relecture ciblée si besoin ---------- */
+function contextText(){
+  var t='\n\nCONTEXT: pilot name: '+(READER&&READER.name||'')+'.';
+  if (IMP.lastDate) t+=' The previous logbook page ended on '+IMP.lastDate+' (dates continue from there).';
+  if (IMP.defaultYear) t+=' If no year is written anywhere, the flights are from '+IMP.defaultYear+'.';
+  return t;
+}
+async function readPage(img){
+  setStatus('Lecture par l\'IA…');
+  var parts=[{inline_data:{mime_type:img.mime, data:img.b64}}, {text:READER.prompt+contextText()}];
+  var ex=await callGemini(parts), passes=1;
+  var side=(ex.pageSide||'').toLowerCase();
+  if (side==='left' || side==='right' || ex.isLogbookPage===false) return {ex:ex, passes:1};
+  var chk=await api('dryRun', {extraction:ex, ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}});
+  var needs = chk.status==='ok' && (chk.totalCheck==='écart' || chk.toReview>0 || chk.avgConf<0.75);
+  if (!needs) return {ex:ex, passes:1, chk:chk};
+  setStatus('Contrôles : '+chk.issues.length+' point(s) douteux → relecture ciblée (image rehaussée)…');
+  try {
+    var img2 = img.canvas ? canvasImg(enhance(img.canvas)) : img;
+    var txt = READER.prompt+contextText()+'\n\n'+READER.reviewPrompt.replace('{{ISSUES}}', chk.issues.slice(0,40).join(' | ')).replace('{{JSON}}', JSON.stringify(ex));
+    var ex2=await callGemini([{inline_data:{mime_type:img2.mime, data:img2.b64}}, {text:txt}]);
+    passes=2;
+    var chk2=await api('dryRun', {extraction:ex2, ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}});
+    var score=function(c){ return (c.totalCheck==='ok'?50:0)+(c.totalCheck==='écart'?-20:0)+c.toAdd*3-c.toReview*4+c.avgConf*10; };
+    var enough=(ex2.rows||[]).length >= Math.floor((ex.rows||[]).length*0.8);
+    if (enough && score(chk2) >= score(chk)) return {ex:ex2, passes:2, chk:chk2};
+  } catch(e){ if (e && (e.quotaDay || e.fatal)) throw e; }
+  return {ex:ex, passes:passes, chk:chk};
+}
+
+/* ---------- Appel Gemini : navigateur d'abord, serveur en secours ; quotas et modèles gérés ---------- */
+async function pace(){
+  var w=IMP.gap-(Date.now()-IMP.lastCall);
+  if (w>0) await sleep(w);
+  IMP.lastCall=Date.now();
+}
+async function waitCountdown(sec, label){
+  for (var s=sec; s>0 && !IMP.stop; s--){ setStatus(label+' — reprise dans '+s+' s'); await sleep(1000); }
+}
+function errText(t){ try { var j=JSON.parse(t); return (j.error&&j.error.message)||t; } catch(e){ return String(t||'').slice(0,300); } }
+function retryDelay(t){ var m=String(t).match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/); return m?Math.ceil(Number(m[1]))+1:0; }
+async function geminiFetch(model, body){
+  if (!IS_GAS) return mockGemini(model, body);
+  if (!IMP.viaServer){
+    try {
+      var res=await fetch(GEMINI_URL+encodeURIComponent(model)+':generateContent', {method:'POST',
+        headers:{'Content-Type':'application/json','x-goog-api-key':READER.key}, body:JSON.stringify(body)});
+      return {status:res.status, text:await res.text()};
+    } catch(e){ IMP.viaServer=true; logLine('ℹ︎ Appel direct impossible depuis ce navigateur, passage par le serveur Google.'); }
+  }
+  try { return await api('geminiServer', model, body); }
+  catch(e){ return {status:0, text:String(e&&e.message?e.message:e)}; }
+}
+function parseGem(text){
+  var j; try { j=JSON.parse(text); } catch(e){ return null; }
+  var c=j.candidates&&j.candidates[0];
+  if (!c || !c.content) return null;
+  var t=(c.content.parts||[]).filter(function(p){ return p.text && !p.thought; }).map(function(p){ return p.text; }).join('');
+  t=t.replace(/^\s*```(?:json)?/i,'').replace(/```\s*$/,'').trim();
+  var o=null;
+  try { o=JSON.parse(t); } catch(e){ var a=t.indexOf('{'), b=t.lastIndexOf('}'); if (a>=0&&b>a) try { o=JSON.parse(t.slice(a,b+1)); } catch(e2){} }
+  if (!o || typeof o!=='object') return null;
+  if (!Array.isArray(o.rows)) o.rows=[];
+  return o;
+}
+async function callGemini(parts, schema){
+  var models=[IMP.model||READER.model].concat(READER.fallbacks||[]).filter(function(m,i,a){ return m && a.indexOf(m)===i; });
+  var useSchema=true, useMax=true, lastErr='';
+  for (var mi=0; mi<models.length; mi++){
+    var model=models[mi];
+    for (var attempt=0; attempt<8 && !IMP.stop; attempt++){
+      await pace();
+      var body={contents:[{role:'user', parts:parts}], generationConfig:{temperature:0, responseMimeType:'application/json'}};
+      if (useSchema) body.generationConfig.responseSchema=schema||READER.schema;
+      if (useMax) body.generationConfig.maxOutputTokens=32768;
+      var r=await geminiFetch(model, body), msg=errText(r.text);
+      if (r.status===200){
+        var ex=parseGem(r.text);
+        if (ex){ if (IMP.model!==model){ IMP.model=model; } IMP.gap=Math.max(1500, IMP.gap*0.9); return ex; }
+        lastErr='réponse illisible de l\'IA'; if (attempt<2) continue; break;
+      }
+      if (r.status===429){
+        if (/per ?day|PerDay|daily/i.test(r.text)) throw new QuotaDay('Quota Gemini du jour atteint ('+model+'). Relance demain : les pages déjà lues seront sautées.');
+        IMP.gap=Math.min(IMP.gap*1.6, 20000);
+        await waitCountdown(retryDelay(r.text)||30, 'Quota Gemini (requêtes / minute)');
+        continue;
+      }
+      if (r.status===400 && useSchema && /schema|Unknown name|Invalid JSON payload|response_?schema/i.test(msg)){ useSchema=false; continue; }
+      if (r.status===400 && useMax && /max_?output_?tokens/i.test(msg)){ useMax=false; continue; }
+      if (r.status===401 || r.status===403 || (r.status===400 && /API key|API_KEY/i.test(msg))) throw new Fatal('Clé Gemini refusée : '+msg);
+      if (r.status===404 || /not found|not supported|is not available|deprecated/i.test(msg)){ lastErr=model+' : '+msg; break; }
+      if (r.status===0 || r.status>=500){ lastErr=msg; await waitCountdown(5*(attempt+1), 'Serveur IA indisponible'); continue; }
+      lastErr=msg; break;
+    }
+  }
+  throw new Error('lecture impossible — '+(lastErr||'aucun modèle disponible'));
+}
+function testKey(){
+  var k=$('s-key').value.trim(), res=$('keyres');
+  res.textContent='Test en cours…';
+  var go=function(){
+    var models=[$('s-model').value].concat((READER&&READER.fallbacks)||[]);
+    var body={contents:[{role:'user',parts:[{text:'Réponds uniquement : OK'}]}]};
+    (function tryM(i){
+      if (i>=models.length){ res.innerHTML='<span class="ko">Aucun modèle n\'a répondu. Vérifie la clé.</span>'; return; }
+      var m=models[i];
+      var key=k||(READER&&READER.key);
+      fetch(GEMINI_URL+encodeURIComponent(m)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)})
+        .then(function(r){ return r.text().then(function(t){ return {s:r.status,t:t}; }); })
+        .then(function(o){
+          if (o.s===200) res.innerHTML='<span class="ok">✓ Clé valide, modèle '+esc(m)+' disponible.</span>'+(k?' N\'oublie pas « Enregistrer ».':'');
+          else if (o.s===404) tryM(i+1);
+          else res.innerHTML='<span class="ko">Erreur '+o.s+' : '+esc(errText(o.t))+'</span>';
+        }).catch(function(e){ res.innerHTML='<span class="ko">Test direct impossible depuis ce navigateur ('+esc(e.message)+'). Enregistre la clé : l\'import passera par le serveur.</span>'; });
+    })(0);
+  };
+  if (k || !IS_GAS) go(); else getReader(true).then(go).catch(err);
+}
+
+/* ---------- Images : PDF, photos, HEIC, rehaussement ---------- */
+function loadScript(src){ return new Promise(function(ok,ko){ var s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=function(){ ko(new Error('chargement impossible : '+src)); }; document.head.appendChild(s); }); }
+async function loadPdfLib(){
+  if (window.pdfjsLib) return window.pdfjsLib;
+  await loadScript(PDFJS_URL);
+  var lib=window.pdfjsLib;
+  try { var t=await (await fetch(PDFJS_WORKER)).text(); lib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([t],{type:'text/javascript'})); }
+  catch(e){ lib.GlobalWorkerOptions.workerSrc=PDFJS_WORKER; }
+  return lib;
+}
+async function renderPdfPage(pdf, i){
+  var page=await pdf.getPage(i);
+  var v1=page.getViewport({scale:1});
+  var s=Math.min(3.5, MAX_SIDE/Math.max(v1.width, v1.height));
+  var v=page.getViewport({scale:s});
+  var c=document.createElement('canvas'); c.width=Math.round(v.width); c.height=Math.round(v.height);
+  var x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
+  await page.render({canvasContext:x, viewport:v}).promise;
+  try { page.cleanup(); } catch(e){}
+  return c;
+}
+function scaledCanvas(src, w, h){
+  var s=Math.min(1, MAX_SIDE/Math.max(w,h));
+  var c=document.createElement('canvas'); c.width=Math.max(1,Math.round(w*s)); c.height=Math.max(1,Math.round(h*s));
+  var x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.imageSmoothingQuality='high'; x.drawImage(src,0,0,c.width,c.height);
+  return c;
+}
+function canvasImg(c){ var d=c.toDataURL('image/jpeg', 0.88); return {canvas:c, dataUrl:d, mime:'image/jpeg', b64:d.split(',')[1]}; }
+async function imageFromFile(file, buf){
+  try { var bmp=await createImageBitmap(file, {imageOrientation:'from-image'}); var c=scaledCanvas(bmp, bmp.width, bmp.height); try{bmp.close();}catch(e){} return canvasImg(c); } catch(e){}
+  try {
+    var url=URL.createObjectURL(file);
+    var im=await new Promise(function(ok,ko){ var i=new Image(); i.onload=function(){ ok(i); }; i.onerror=ko; i.src=url; });
+    var c2=scaledCanvas(im, im.naturalWidth, im.naturalHeight); URL.revokeObjectURL(url); return canvasImg(c2);
+  } catch(e){}
+  // Format que le navigateur ne sait pas afficher (ex. HEIC sur Mac/Chrome) : envoyé tel quel à l'IA
+  var mime=file.type || (/\.heif$/i.test(file.name)?'image/heif':/\.heic$/i.test(file.name)?'image/heic':'application/octet-stream');
+  var b64=b64FromBuf(buf);
+  return {canvas:null, mime:mime, b64:b64, dataUrl:'data:'+mime+';base64,'+b64};
+}
+function b64FromBuf(buf){ var b=new Uint8Array(buf), s='', CH=0x8000; for (var i=0;i<b.length;i+=CH) s+=String.fromCharCode.apply(null, b.subarray(i,i+CH)); return btoa(s); }
+/* Rehaussement pour la relecture : niveaux de gris + étirement du contraste (1 %–99 %). */
+function enhance(src){
+  var c=document.createElement('canvas'); c.width=src.width; c.height=src.height;
+  var x=c.getContext('2d'); x.drawImage(src,0,0);
+  var d=x.getImageData(0,0,c.width,c.height), p=d.data, hist=new Uint32Array(256), n=c.width*c.height, i, g;
+  for (i=0;i<p.length;i+=4){ g=(p[i]*0.299+p[i+1]*0.587+p[i+2]*0.114)|0; p[i]=g; hist[g]++; }
+  var lo=0, hi=255, acc=0;
+  for (i=0;i<256;i++){ acc+=hist[i]; if (acc>n*0.01){ lo=i; break; } }
+  acc=0; for (i=255;i>=0;i--){ acc+=hist[i]; if (acc>n*0.01){ hi=i; break; } }
+  var span=Math.max(30, hi-lo), lut=new Uint8ClampedArray(256);
+  for (i=0;i<256;i++){ var v=(i-lo)/span; v=v<0?0:v>1?1:v; lut[i]=Math.round(255*Math.pow(v,1.15)); }
+  for (i=0;i<p.length;i+=4){ g=lut[p[i]]; p[i]=p[i+1]=p[i+2]=g; }
+  x.putImageData(d,0,0);
+  return c;
+}
+async function sha(buf, file){
+  try { var h=await crypto.subtle.digest('SHA-256', buf); return Array.prototype.map.call(new Uint8Array(h), function(b){ return ('0'+b.toString(16)).slice(-2); }).join('').slice(0,32); }
+  catch(e){ var a=new Uint8Array(buf), x=2166136261; for (var i=0;i<a.length;i+=7){ x^=a[i]; x=Math.imul(x,16777619); } return 'f'+(x>>>0).toString(16)+'-'+a.length+'-'+file.name.length; }
+}
+function wakeOn(){ try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function(w){ IMP.wake=w; }).catch(function(){}); } catch(e){} }
+function wakeOff(){ try { if (IMP.wake) IMP.wake.release(); } catch(e){} IMP.wake=null; }
+window.addEventListener('beforeunload', function(e){ if (IMP.running){ e.preventDefault(); e.returnValue=''; } });
+document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='visible' && IMP.running) wakeOn(); });
+
+/* ---------- Écran « À vérifier » ---------- */
+function pageImage(id){
+  if (!IMGCACHE[id]) IMGCACHE[id]=api('getPageImage', id).then(function(url){
+    return new Promise(function(ok,ko){ var i=new Image(); i.onload=function(){ ok(i); }; i.onerror=ko; i.src=url; });
+  });
+  return IMGCACHE[id];
+}
+/* Dessine la bande de l'image correspondant à la ligne lue (ou la page entière). */
+function drawStrip(cv, info, full){
+  if (!cv || !info.img) return;
+  pageImage(info.img).then(function(im){
+    var W=im.naturalWidth, H=im.naturalHeight, b=info.box;
+    var y0=0, y1=H;
+    if (!full && Array.isArray(b) && b.length===4 && b[2]>b[0]){
+      var pad=Math.max(35, (b[2]-b[0])*0.9);
+      y0=Math.max(0, (b[0]-pad)/1000*H); y1=Math.min(H, (b[2]+pad)/1000*H);
+    }
+    cv.width=W; cv.height=Math.max(1, Math.round(y1-y0));
+    var x=cv.getContext('2d'); x.drawImage(im, 0, y0, W, y1-y0, 0, 0, W, y1-y0);
+    if (!full && Array.isArray(b) && b.length===4){
+      x.strokeStyle='rgba(214,178,94,.95)'; x.lineWidth=Math.max(3, W/400);
+      x.strokeRect(b[1]/1000*W, b[0]/1000*H-y0, (b[3]-b[1])/1000*W, (b[2]-b[0])/1000*H);
+    }
+    cv.dataset.full=full?'1':'';
+  }).catch(function(){ cv.style.display='none'; });
+}
+function toggleFull(e){ e.preventDefault(); var cv=$('srcStrip'); if (!cv) return; var full=cv.dataset.full!=='1'; $('srcBox').classList.toggle('full', full); drawStrip(cv, srcInfo(EDIT.src), full); }
+function rvDetail(f){
+  var sim=f.kind==='SIM', a=[];
+  if (sim) a.push('🖥 '+esc(f.simType||'Simulateur'));
+  else {
+    a.push(esc(f.depPlace||'—')+(f.depTime?' '+esc(f.depTime):'')+' → '+esc(f.arrPlace||'—')+(f.arrTime?' '+esc(f.arrTime):''));
+    a.push(esc(f.type)+' '+esc(f.reg)+(f.cat?' ('+esc(f.cat)+')':''));
+    a.push(esc(FN[fnOf(f)]||'')+(f.picName?' · CdB '+esc(f.picName):''));
+    if (f.night) a.push('nuit '+hm(f.night)); if (f.ifr) a.push('IFR '+hm(f.ifr));
+    if (f.ldgDay||f.ldgNight) a.push(f.ldgDay+'/'+f.ldgNight+' att.');
+  }
+  if (f.remarks) a.push('« '+esc(f.remarks)+' »');
+  return a.join(' · ');
+}
+function renderReview(){
+  var list=(DATA.review||[]).slice().sort(function(a,b){ return (a.date+a.depTime)<(b.date+b.depTime)?-1:1; });
+  var h='';
+  if (!list.length){ $('app').innerHTML='<div class="card" style="text-align:center">✓ Rien à vérifier.<br><br><button class="btn sec" onclick="show(\'import\')">Retour à l\'import</button></div>'; return; }
+  h+='<div class="card"><h3>'+list.length+' ligne(s) à vérifier</h3><div class="hint">Compare la lecture avec la bande d\'image (la ligne est encadrée). <b>Valider</b> l\'ajoute au carnet, <b>Corriger</b> ouvre la fiche, <b>✗</b> la rejette. Ces lignes ne comptent pas dans tes totaux tant qu\'elles ne sont pas validées.</div>'+
+     '<div class="row" style="margin-top:10px"><button class="btn sec" onclick="validateAll()">Tout valider</button><button class="btn sec" onclick="show(\'import\')">Import</button></div></div>';
+  var cur='';
+  list.forEach(function(f){
+    var si=srcInfo(f.src), grp=(si.file||'Saisie')+(si.page?' · page '+si.page:'');
+    if (grp!==cur){ cur=grp; h+='<div class="month">'+esc(grp)+'</div>'; }
+    h+='<div class="rv" id="rv-'+esc(f.id)+'"><div class="fl" style="padding:0;border:0"><div><div class="r">'+(f.date&&f.date.indexOf('0000')!==0?frDate(f.date):'<span class="ko">date ?</span>')+
+       ' · '+esc(f.kind==='SIM'?(f.simType||'FSTD'):(f.reg||f.type||'?'))+'</div><div class="m">'+rvDetail(f)+'</div></div><div class="d">'+hm(f.total)+'</div></div>'+
+       (si.img?'<div class="stripbox"><canvas class="strip" data-img="'+esc(f.id)+'"></canvas></div><div class="hint">↔ fais glisser la bande pour lire toute la ligne</div>':'')+
+       '<div class="dz">⚠ '+esc(f.doubts||'confiance insuffisante')+(f.conf?' · confiance '+Math.round(f.conf*100)+' %':'')+'</div>'+
+       '<div class="acts"><button class="v" onclick="valRev(\''+esc(f.id)+'\')">✓ Valider</button><button onclick="openForm(\''+esc(f.id)+'\',true)">✎ Corriger</button><button class="x" onclick="rejRev(\''+esc(f.id)+'\')">✗</button></div></div>';
+  });
+  $('app').innerHTML=h;
+  var cvs=Array.prototype.slice.call(document.querySelectorAll('canvas[data-img]'));
+  var byId={}; list.forEach(function(f){ byId[f.id]=f; });
+  var drawOne=function(cv){ if (cv.dataset.done) return; cv.dataset.done='1'; drawStrip(cv, srcInfo(byId[cv.getAttribute('data-img')].src), false); };
+  if ('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){ es.forEach(function(en){ if (en.isIntersecting){ drawOne(en.target); io.unobserve(en.target); } }); }, {rootMargin:'400px'});
+    cvs.forEach(function(c){ io.observe(c); });
+  } else cvs.forEach(drawOne);
+}
+var backupTimer=null;
+function backupSoon(){ /* remplacé par schedulePdf() automatique */ }
+function valRev(id){
+  var el=$('rv-'+id); if (el) el.style.opacity=.4;
+  api('validateReview', [id]).then(function(d){ DATA=d; fillLists(); render(); toast('Ajouté au carnet ✓'); backupSoon(); }).catch(err);
+}
+function rejRev(id){
+  if (!confirm('Rejeter cette ligne ? Elle ne sera pas ajoutée au carnet.')) return;
+  api('rejectReview', [id]).then(function(d){ DATA=d; render(); }).catch(err);
+}
+function validateAll(){
+  var ids=(DATA.review||[]).map(function(f){ return f.id; });
+  if (!confirm('Valider les '+ids.length+' lignes sans les contrôler une par une ?')) return;
+  api('validateReview', ids).then(function(d){ DATA=d; fillLists(); render(); toast(ids.length+' ligne(s) ajoutée(s) ✓'); backupSoon(); }).catch(err);
+}
+
+/* ---------- Mode démo (hors Google) : IA simulée ---------- */
+function mockGemini(model, body){
+  return new Promise(function(ok){ setTimeout(function(){
+    var d=new Date(); var iso=d.getFullYear()-3+'-0'+(1+Math.floor(Math.random()*8))+'-1'+Math.floor(Math.random()*9);
+    var ex={isLogbookPage:true,pageSide:'full',logbookFormat:'EASA',timeNotation:'h:mm',rows:[
+      {line:1,date:iso,dateRaw:'',yearSource:'written',depPlace:'LFBU',depTime:'',arrPlace:'LFBU',aircraftType:'DA42',registration:'F-HASA',totalTime:'1:20',dualTime:'1:20',landingsDay:'2',confidence:0.92,box:[100,20,140,980]},
+      {line:2,date:iso,dateRaw:'',yearSource:'written',depPlace:'LFBU',arrPlace:'LFBD',aircraftType:'DA42',registration:'F-HASA',totalTime:'0:5?',dualTime:'',landingsDay:'1',confidence:0.55,uncertainFields:['totalTime'],box:[140,20,180,980]}
+    ],printedTotals:{pageTotalTime:''}};
+    ok({status:200, text:JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify(ex)}]}}]})});
+  }, 600); });
+}
+
+/* =========================================================== Licences et certificats */
+var DOC_CATS = [
+  ['licence','🪪','Licences'], ['qualif','✈','Qualifications'], ['medical','🩺','Certificats médicaux'],
+  ['fcl055','🗣','Compétence linguistique (FCL.055)'], ['autre','📎','Autres documents']
+];
+var DOC_TITLES = ['Licence PPL(A)','Licence CPL(A)','Licence ATPL(A)','Licence LAPL(A)','Licence de pilote militaire',
+  'Qualification SEP','Qualification MEP','Qualification IR(A) SE','Qualification IR(A) ME','Qualification de type A320','Qualification de type B737',
+  'Qualification FI(A)','Qualification CRI','Qualification de vol de nuit',
+  'Certificat médical classe 1','Certificat médical classe 2','Certificat médical LAPL',
+  'FCL.055 anglais niveau 4','FCL.055 anglais niveau 5','FCL.055 anglais niveau 6','FCL.055 français',
+  'Certificat de radiotéléphonie','Résultats examens ATPL théoriques','Attestation MCC','Attestation JOC / APS MCC','Passeport','Badge aéroport'];
+var DOCEDIT=null, DOCUP=[], DOCRM=[], THUMBS={};
+
+function catInfo(c){ for (var i=0;i<DOC_CATS.length;i++) if (DOC_CATS[i][0]===c) return DOC_CATS[i]; return DOC_CATS[4]; }
+function docFiles(d){ try { return JSON.parse(d.files||'[]')||[]; } catch(e){ return []; } }
+function daysTo(iso){ if (!iso) return null; var p=iso.split('-'); var t=new Date(); t.setHours(0,0,0,0); return Math.round((new Date(+p[0],+p[1]-1,+p[2]) - t)/864e5); }
+function docStatus(d){
+  var n=daysTo(d.expiry);
+  if (n===null) return {cls:'', txt:'sans échéance', lvl:0};
+  if (n<0) return {cls:'ko', txt:'expiré depuis le '+frDate(d.expiry), lvl:3};
+  if (n<=30) return {cls:'ko', txt:'expire dans '+n+' j ('+frDate(d.expiry)+')', lvl:2};
+  if (n<=90) return {cls:'warnc', txt:'expire dans '+n+' j ('+frDate(d.expiry)+')', lvl:1};
+  return {cls:'ok', txt:'valide jusqu\'au '+frDate(d.expiry), lvl:0};
+}
+function docAlerts(){
+  return (DATA.documents||[]).filter(function(d){ return docStatus(d).lvl>0; })
+    .sort(function(a,b){ return (a.expiry||'')<(b.expiry||'')?-1:1; });
+}
+function homeDocsCard(){
+  var docs=DATA.documents||[];
+  if (!docs.length) return '<div class="card" onclick="show(\'docs\')"><h3>Licences et certificats</h3><div class="hint">Dépose tes licences, qualifications, certificats médicaux, FCL.055… L\'appli te prévient avant qu\'ils expirent. <u>Commencer</u></div></div>';
+  var al=docAlerts();
+  if (!al.length) return '<div class="card" onclick="show(\'docs\')"><h3>Licences et certificats</h3><div class="ok" style="font-size:14px">✓ '+docs.length+' document(s), aucun n\'expire dans les 90 jours.</div></div>';
+  return '<div class="card" onclick="show(\'docs\')"><h3>Licences et certificats — à surveiller</h3>'+al.map(function(d){ var s=docStatus(d);
+    return '<div style="padding:4px 0;font-size:14px">'+catInfo(d.cat)[1]+' <b>'+esc(d.title)+'</b> — <span class="'+s.cls+'">'+esc(s.txt)+'</span></div>'; }).join('')+'</div>';
+}
+
+function renderDocs(){
+  var docs=DATA.documents||[], h='';
+  var info=DATA.docsFolder||{};
+  h+='<div class="card"><h3>Licences et certificats</h3><div class="hint">Licences, qualifications, certificats médicaux, FCL.055, radio, attestations… Les fichiers sont rangés dans ton Google Drive'+
+     (info.url?' (dossier <a href="'+esc(info.url)+'" target="_blank">'+esc(info.name)+'</a>)':' (dossier « Licences et certificats »)')+', et les dates de validité figurent dans le PDF de sauvegarde.</div><br>'+
+     '<button class="btn" onclick="openDoc(null)">+ Ajouter un document</button></div>';
+  var al=docAlerts();
+  if (al.length) h+='<div class="alert">⏰ <b>'+al.length+' document(s) à renouveler bientôt</b> : '+al.map(function(d){ return esc(d.title); }).join(', ')+'</div>';
+  DOC_CATS.forEach(function(c){
+    var list=docs.filter(function(d){ return (d.cat||'autre')===c[0]; }).sort(function(a,b){ return (a.title||'')<(b.title||'')?-1:1; });
+    if (!list.length) return;
+    h+='<div class="month">'+c[1]+' '+esc(c[2])+'</div><div class="card" style="padding:4px 12px">';
+    list.forEach(function(d){
+      var s=docStatus(d), nf=docFiles(d).length;
+      h+='<div class="fl" onclick="openDoc(\''+esc(d.id)+'\')"><div><div class="r">'+esc(d.title)+'</div>'+
+         '<div class="m">'+(d.number?'n° '+esc(d.number)+' · ':'')+'<span class="'+s.cls+'">'+esc(s.txt)+'</span> · '+(nf?nf+' fichier(s)':'<span class="ko">aucun fichier</span>')+'</div></div>'+
+         '<div class="d" style="font-size:20px">'+(s.lvl>=2?'⚠️':s.lvl===1?'⏰':'›')+'</div></div>';
+    });
+    h+='</div>';
+  });
+  $('app').innerHTML=h;
+}
+
+function openDoc(id){
+  var d=id?(DATA.documents||[]).filter(function(x){ return x.id===id; })[0]:null;
+  DOCEDIT=d?JSON.parse(JSON.stringify(d)):{id:'',cat:'licence',title:'',number:'',issued:'',expiry:'',holder:'',notes:'',files:'[]'};
+  DOCUP=[]; DOCRM=[];
+  VIEW='docform'; window.scrollTo(0,0); render();
+}
+function renderDocForm(){
+  var d=DOCEDIT, iOS=/iPad|iPhone|iPod/.test(navigator.userAgent);
+  var files=docFiles(d).filter(function(f){ return DOCRM.indexOf(f.id)<0; });
+  var h='<div class="card"><h3>'+(d.id?'Modifier le document':'Nouveau document')+'</h3>'+
+    '<label class="f">Fichiers (photo recto/verso, scan ou PDF)</label><div class="thumbs" id="thumbs">'+
+    files.map(function(f){ return '<div class="th"><a href="'+esc(f.url||('https://drive.google.com/file/d/'+f.id+'/view'))+'" target="_blank"><img data-fid="'+esc(f.id)+'" alt=""><span>'+(/pdf/.test(f.mime)?'PDF':'')+'</span></a><button onclick="rmDocFile(\''+esc(f.id)+'\')">✕</button></div>'; }).join('')+
+    DOCUP.map(function(u,i){ return '<div class="th new"><img src="'+(u.preview||'')+'" alt=""><span>'+(u.preview?'':'PDF')+'</span><button onclick="rmDocUp('+i+')">✕</button></div>'; }).join('')+
+    '</div><div class="pick" style="justify-content:flex-start"><label>📄 Ajouter un fichier<input type="file" id="docFile" multiple accept="image/*,application/pdf,.pdf,.heic,.heif"></label>'+
+    (iOS?'<label>📸 Photographier<input type="file" id="docCam" accept="image/*" capture="environment"></label>':'')+'</div>'+
+    (DOCUP.length&&(DATA.settings.hasKey||!IS_GAS)?'<button type="button" class="btn sec" style="margin-top:10px" id="docRead" onclick="readDocAI()">🔍 Lire automatiquement le document</button>':'')+
+    '<div id="docAiMsg" class="hint"></div>'+
+    '<label class="f">Catégorie</label><select id="d-cat">'+DOC_CATS.map(function(c){ return '<option value="'+c[0]+'"'+(c[0]===d.cat?' selected':'')+'>'+c[1]+' '+esc(c[2])+'</option>'; }).join('')+'</select>'+
+    '<label class="f">Nom du document</label><input id="d-title" list="dl-doc" value="'+esc(d.title)+'" placeholder="ex. Licence CPL(A), Certificat médical classe 1">'+
+    '<datalist id="dl-doc">'+DOC_TITLES.map(function(t){ return '<option value="'+esc(t)+'">'; }).join('')+'</datalist>'+
+    '<label class="f">Numéro</label><input id="d-number" value="'+esc(d.number)+'" placeholder="ex. FRA.FCL.PA.12345">'+
+    '<div class="row"><div><label class="f">Délivré le</label><input type="date" id="d-issued" value="'+esc(d.issued)+'"></div>'+
+    '<div><label class="f">Valide jusqu\'au</label><input type="date" id="d-expiry" value="'+esc(d.expiry)+'"></div></div>'+
+    '<div class="hint">Laisse « Valide jusqu\'au » vide pour un document sans échéance (ex. licence à vie).</div>'+
+    '<label class="f">Titulaire</label><input id="d-holder" value="'+esc(d.holder)+'">'+
+    '<label class="f">Notes</label><textarea id="d-notes" rows="3" placeholder="Limitations (VDL…), qualifications portées, autorité…">'+esc(d.notes)+'</textarea></div>'+
+    '<button class="btn" id="docSave" onclick="saveDoc()">Enregistrer</button>'+
+    '<button class="btn sec" style="margin-top:8px" onclick="show(\'docs\')">Annuler</button>'+
+    (d.id?'<button class="btn del" onclick="delDoc()">Supprimer ce document et ses fichiers</button>':'');
+  $('app').innerHTML=h;
+  ['docFile','docCam'].forEach(function(id){ var el=$(id); if (el) el.addEventListener('change', function(){ addDocFiles(el.files); el.value=''; }); });
+  document.querySelectorAll('img[data-fid]').forEach(function(im){
+    var fid=im.getAttribute('data-fid');
+    if (THUMBS[fid]!==undefined){ if (THUMBS[fid]) im.src=THUMBS[fid]; return; }
+    api('getDocThumb', fid).then(function(u){ THUMBS[fid]=u||''; if (u) im.src=u; }).catch(function(){ THUMBS[fid]=''; });
+  });
+}
+function keepDocFields(){
+  if (!$('d-title')) return;
+  DOCEDIT.cat=$('d-cat').value; DOCEDIT.title=$('d-title').value.trim(); DOCEDIT.number=$('d-number').value.trim();
+  DOCEDIT.issued=$('d-issued').value; DOCEDIT.expiry=$('d-expiry').value; DOCEDIT.holder=$('d-holder').value.trim(); DOCEDIT.notes=$('d-notes').value.trim();
+}
+/* Prépare un fichier : image allégée (≤ 3000 px, bien lisible), PDF tel quel. */
+async function prepDocFile(file){
+  var buf=await file.arrayBuffer();
+  var isPdf=file.type==='application/pdf' || /\.pdf$/i.test(file.name);
+  if (isPdf){
+    if (buf.byteLength>15e6) throw new Error(file.name+' : PDF trop lourd (> 15 Mo), compresse-le d\'abord');
+    return {name:file.name, mime:'application/pdf', b64:b64FromBuf(buf), preview:''};
+  }
+  var c=null;
+  try { var bmp=await createImageBitmap(file, {imageOrientation:'from-image'}); c=docCanvas(bmp, bmp.width, bmp.height); } catch(e){}
+  if (!c) try {
+    var url=URL.createObjectURL(file);
+    var im=await new Promise(function(ok,ko){ var i=new Image(); i.onload=function(){ ok(i); }; i.onerror=ko; i.src=url; });
+    c=docCanvas(im, im.naturalWidth, im.naturalHeight); URL.revokeObjectURL(url);
+  } catch(e){}
+  if (!c){
+    if (buf.byteLength>15e6) throw new Error(file.name+' : image trop lourde');
+    var mime=file.type||(/\.heif$/i.test(file.name)?'image/heif':'image/heic');
+    return {name:file.name, mime:mime, b64:b64FromBuf(buf), preview:''};
+  }
+  var d=c.toDataURL('image/jpeg', 0.9);
+  var t=docCanvas(c, c.width, c.height, 300).toDataURL('image/jpeg', 0.7);
+  return {name:file.name, mime:'image/jpeg', b64:d.split(',')[1], preview:t};
+}
+function docCanvas(src, w, h, max){
+  max=max||3000; var s=Math.min(1, max/Math.max(w,h));
+  var c=document.createElement('canvas'); c.width=Math.max(1,Math.round(w*s)); c.height=Math.max(1,Math.round(h*s));
+  var x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.imageSmoothingQuality='high'; x.drawImage(src,0,0,c.width,c.height); return c;
+}
+async function addDocFiles(list){
+  keepDocFields();
+  var files=Array.prototype.slice.call(list||[]);
+  for (var i=0;i<files.length;i++){
+    try { DOCUP.push(await prepDocFile(files[i])); } catch(e){ toast(e.message||String(e), 5000); }
+  }
+  renderDocForm();
+  var empty=!DOCEDIT.title && !DOCEDIT.expiry && !DOCEDIT.number;
+  if (empty && DOCUP.length && (DATA.settings.hasKey||!IS_GAS)) readDocAI();
+}
+function rmDocUp(i){ keepDocFields(); DOCUP.splice(i,1); renderDocForm(); }
+function rmDocFile(fid){ if (!confirm('Retirer ce fichier ? Il sera mis à la corbeille de ton Drive à l\'enregistrement.')) return; keepDocFields(); DOCRM.push(fid); renderDocForm(); }
+
+/* Lecture IA : remplit catégorie, nom, numéro, dates. Ne remplace pas ce que tu as déjà saisi. */
+async function readDocAI(){
+  keepDocFields();
+  var msg=$('docAiMsg'), btn=$('docRead');
+  if (btn){ btn.disabled=true; btn.textContent='Lecture en cours…'; }
+  if (msg) msg.textContent='L\'IA lit le document…';
+  try {
+    await getReader(true);
+    var parts=DOCUP.slice(0,4).map(function(u){ return {inline_data:{mime_type:u.mime, data:u.b64}}; });
+    parts.push({text:READER.docPrompt});
+    var r=IS_GAS ? await callGemini(parts, READER.docSchema) : {cat:'medical', title:'Certificat médical classe 1', number:'FR-MED-001', issued:'2026-01-10', expiry:'2027-01-10', holder:'', notes:'VDL'};
+    var filled=[];
+    var set=function(k, v){ if (v && !DOCEDIT[k]){ DOCEDIT[k]=v; filled.push(k); } };
+    if (r.cat && (!DOCEDIT.title || DOCEDIT.cat==='licence')) { if (DOCEDIT.cat!==r.cat) filled.push('cat'); DOCEDIT.cat=r.cat; }
+    set('title', r.title); set('number', r.number); set('holder', r.holder);
+    if (/^\d{4}-\d\d-\d\d$/.test(r.issued||'')) set('issued', r.issued);
+    if (/^\d{4}-\d\d-\d\d$/.test(r.expiry||'')) set('expiry', r.expiry);
+    set('notes', r.notes);
+    renderDocForm();
+    $('docAiMsg').innerHTML = filled.length ? '✓ Champs remplis par lecture automatique : <b>vérifie-les</b>, surtout les dates.' : 'Rien de nouveau à remplir.';
+  } catch(e){
+    renderDocForm();
+    $('docAiMsg').innerHTML='<span class="ko">Lecture impossible : '+esc(e&&e.message?e.message:e)+'</span> — remplis les champs à la main.';
+  }
+}
+function saveDoc(){
+  keepDocFields();
+  var d=DOCEDIT;
+  if (!d.title){ toast('Donne un nom au document'); return; }
+  if (d.issued && d.expiry && d.expiry<d.issued){ toast('La date de fin de validité est avant la date de délivrance'); return; }
+  if (!docFiles(d).filter(function(f){ return DOCRM.indexOf(f.id)<0; }).length && !DOCUP.length && !confirm('Aucun fichier joint. Enregistrer seulement la fiche ?')) return;
+  var b=$('docSave'); b.disabled=true; b.textContent=DOCUP.length?'Envoi vers ton Drive…':'Enregistrement…';
+  var ups=DOCUP.map(function(u){ return {name:u.name, mime:u.mime, b64:u.b64}; });
+  var out={}; ['id','cat','title','number','issued','expiry','holder','notes','files'].forEach(function(k){ out[k]=d[k]||''; });
+  api('saveDocument', out, ups, DOCRM).then(function(data){
+    DATA=data; DOCUP=[]; DOCRM=[]; toast('Document enregistré dans ton Drive ✓'); show('docs');
+  }).catch(function(e){ b.disabled=false; b.textContent='Enregistrer'; toast('Erreur : '+(e&&e.message?e.message:e), 5000); });
+}
+function delDoc(){
+  if (!confirm('Supprimer « '+DOCEDIT.title+' » ? Ses fichiers iront dans la corbeille de ton Drive (récupérables 30 jours).')) return;
+  api('deleteDocument', DOCEDIT.id).then(function(data){ DATA=data; toast('Document supprimé'); show('docs'); }).catch(err);
+}
+
+/* =========================================================== Démarrage */
+function loadApp(){
+  api('getData').then(function(d){ DATA=d; fillLists(); VIEW='home'; render();
+    if (!d.settings.onboarded){ VIEW='welcome'; render(); } })
+  .catch(function(e){ $('app').innerHTML='<div class="card warn">Impossible de charger le carnet : '+esc(e&&e.message?e.message:e)+'</div>'; });
+}
+function showLogin(msg){
+  document.querySelector('nav').classList.add('hidden');
+  $('hsub').textContent='Ton carnet de vol, rangé dans ton Google Drive';
+  $('app').innerHTML='<div class="card login"><div><img src="logo-navy.png" alt="" style="width:230px;max-width:70%;height:auto;margin:6px 0 4px"></div><h2>Carnet de vol</h2>'+
+    '<div class="hint" style="font-size:14px;margin-bottom:22px">Totaux automatiques · lecture de tes anciens carnets · licences et certificats.<br>Tes données restent dans <b>ton</b> Google Drive : l\'appli ne voit que les fichiers qu\'elle crée.</div>'+
+    '<button class="gbtn" id="gbtn"><b>G</b>Se connecter avec Google</button>'+
+    '<div id="loginMsg" class="hint" style="margin-top:14px">'+esc(msg||'')+'</div>'+
+    '<div class="hint" style="margin-top:26px">'+LEGAL_LINKS+'</div></div>';
+  $('gbtn').onclick=function(){ startSession(true); };
+}
+function startSession(interactive){
+  var lm=$('loginMsg'); if (lm) lm.textContent='Connexion…';
+  signIn(interactive).then(function(){
+    $('app').innerHTML='<div class="loading" id="step">Ouverture de ton carnet…</div>';
+    return openCarnet(function(t){ var el=$('step'); if (el) el.textContent=t; });
+  }).then(function(){
+    document.querySelector('nav').classList.remove('hidden');
+    loadApp();
+  }).catch(function(e){ showLogin(interactive ? (e&&e.message?e.message:String(e)) : ''); });
+}
+if (CONFIG.brand){ $('brand').textContent=String(CONFIG.brand).toUpperCase(); document.title=CONFIG.brand; }
+if (CONFIG.channel==='beta') $('betaBar').classList.remove('hidden');
+if (DEMO){ $('demo').classList.remove('hidden'); loadApp(); }
+else initAuth().then(function(){
+  if (AUTH.token) { $('app').innerHTML='<div class="loading" id="step">Ouverture de ton carnet…</div>';
+    openCarnet(function(t){ var el=$('step'); if (el) el.textContent=t; }).then(loadApp).catch(function(e){ showLogin(e.message); }); }
+  else showLogin('');
+}).catch(function(e){ showLogin(e.message); });
+</script>
+</body>
+</html>
