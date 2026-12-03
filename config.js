@@ -3,7 +3,7 @@
  * channel  : 'stable' pour la version de tes utilisateurs, 'beta' pour tes essais (dossier beta/).
  */
 window.CARNET_CONFIG = {
-  clientId: 'COLLE_ICI_TON_ID_CLIENT.apps.googleusercontent.com',
+  clientId: '815849581838-hml6fkkngtv9n6but4uus07tku3hbtms.apps.googleusercontent.com',
   channel: 'stable',
   brand: 'Carnet de vol'   // nom affiché (choisis ta marque, vérifiée sur l'INPI)
 };
