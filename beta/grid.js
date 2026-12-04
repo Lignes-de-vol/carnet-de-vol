@@ -275,7 +275,7 @@ var GRID = (function () {
     var m = s.match(/^(\d{1,3})$/); return m ? String(Number(m[1])) : '';
   }
   function dateCell(cell, ctx) {
-    var s = fixDigits(cell).replace(/\s+/g, ''), m;
+    var s = fixDigits(String(cell).replace(/[iıíj]/g, '1')).replace(/\s+/g, '').replace(/[^0-9\/.\-]/g, ''), m;
     if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/))) {
       var y = m[3].length === 2 ? (Number(m[3]) > 50 ? '19' : '20') + m[3] : m[3];
       return { date: y + '-' + pad(m[2]) + '-' + pad(m[1]), raw: cell, ys: 'written' };
@@ -299,6 +299,23 @@ var GRID = (function () {
   }
 
   /* ------------------------------------------------------------------ assemblage */
+  var MONTH_FULL = ['JANVIER', 'FEVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOUT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DECEMBRE'];
+  function lev(a, b) {
+    var d = []; for (var i = 0; i <= a.length; i++) { d[i] = [i]; } for (var j = 1; j <= b.length; j++) d[0][j] = j;
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  }
+  function monthOf(tok) {
+    var k = key(tok).replace(/0/g, 'O').replace(/1/g, 'I').replace(/5/g, 'S').replace(/4/g, 'A');
+    if (k.length < 3 || k.length > 10) return 0;
+    for (var i = 0; i < 12; i++) if (k === MONTH_FULL[i] || (k.length >= 3 && MONTH_FULL[i].indexOf(k) === 0 && k.length >= Math.min(4, MONTH_FULL[i].length)) || k === MONTHS[i]) return i + 1;
+    var best = 0, bd = 9, tie = false;
+    for (i = 0; i < 12; i++) {
+      var d = lev(k, MONTH_FULL[i]), lim = MONTH_FULL[i].length <= 4 ? 1 : 2;
+      if (d <= lim) { if (d < bd) { bd = d; best = i + 1; tie = false; } else if (d === bd) tie = true; }
+    }
+    return tie ? 0 : best;
+  }
   function pageCtx(ws, loc, W, H) {
     var top = loc.band.top + (loc.band.bot - loc.band.top) * 0.6, out = { year: '', month: '' };
     var mid = loc.fits[1] && loc.fits[0] ? (colX(loc.fits[0], 1) + colX(loc.fits[1], 0)) / 2 : W / 2;
@@ -306,9 +323,7 @@ var GRID = (function () {
       if (w.Y > top) return;
       var k = key(w.t);
       if (!out.year && /^(19[5-9]\d|20[0-4]\d)$/.test(fixDigits(w.t).replace(/\s/g, ''))) out.year = fixDigits(w.t).replace(/\s/g, '');
-      if (!out.month && w.X < mid + W * 0.05) {
-        for (var i = 0; i < 12; i++) if (k.indexOf(MONTHS[i]) === 0 && k.length <= 9) { out.month = i + 1; break; }
-      }
+      if (!out.month && w.X < mid + W * 0.05) out.month = monthOf(w.t);
     });
     if (!out.month) ws.forEach(function (w) { if (w.Y > top || out.month) return; var k = key(w.t); for (var i = 0; i < 12; i++) if (k === MONTHS_EN[i] || k === MONTHS[i]) out.month = i + 1; });
     return out;
@@ -327,10 +342,30 @@ var GRID = (function () {
       if (loc && (!best || loc.found > best.found)) best = loc;
     });
     if (!best || best.found < 4) return { ok: false, why: 'en-têtes de colonnes non reconnus', ex: { isLogbookPage: false, rows: [] }, words: ws.length };
-    var tpl = best.tpl, ctx = pageCtx(ws, best, W, H);
+    var tpl = best.tpl, ctx = pageCtx(ws, best, W, H), seen = { month: ctx.month, year: ctx.year };
+    if (opt.force) { if (opt.month) ctx.month = Number(opt.month); if (opt.year) { ctx.year = String(opt.year); ctx.yearSrc = 'page'; } }
     if (!ctx.year && opt.year) { ctx.year = opt.year; ctx.yearSrc = 'inferred'; }
     var FOOT = null, pgFoot = {};
+    var view = [0, 1].map(function (p) {
+      var f = best.fits[p]; if (!f || f.n < 2 || opt.noSkew) return { ws: ws, best: best };
+      var xa = colX(f, 0) - W * 0.02, xb = colX(f, 1) + W * 0.02;
+      var pw = ws.filter(function (w) { return w.X >= xa && w.X <= xb && w.Y > best.band.top; });
+      var res = skewOf(pw);
+      /* skewOf sur des mots déjà redressés globalement : on recalcule l'angle d'origine moins la rotation globale */
+      res = res - ang;
+      if (Math.abs(res) < 0.004) return { ws: ws, best: best };
+      var cx = (xa + xb) / 2, cy = H / 2, cr = Math.cos(-res), sr = Math.sin(-res);
+      var wsR = ws.map(function (w) {
+        var o = Object.create(w), dx = w.X - cx, dy = w.Y - cy, hw = (w.X1 - w.X0) / 2;
+        o.X = cx + dx * cr - dy * sr; o.Y = cy + dx * sr + dy * cr; o.X0 = o.X - hw; o.X1 = o.X + hw; o.Y0 = o.Y - w.h / 2; o.Y1 = o.Y + w.h / 2;
+        return o;
+      });
+      var loc = locate(wsR, tpl, W, H);
+      return loc && loc.fits[p] && loc.fits[p].n >= 2 ? { ws: wsR, best: loc, res: res } : { ws: ws, best: best };
+    });
+    var BEST = best, WS = ws;
     function buildPage(p, forcedEnd, fixPh) {
+      var best = view[p].best, ws = view[p].ws;
       var fit = best.fits[p]; if (!fit || fit.n < 2) return null;
       var cols = tpl.cols.map(function (c, i) { return { c: c, i: i, X: colX(fit, c.x), found: !!best.m[i] }; })
         .filter(function (o) { return o.c.p === p && o.c.kind !== 'anchor' && (o.c.core || o.found); })
@@ -418,8 +453,12 @@ var GRID = (function () {
     var dateFound = tpl.cols.some(function (c, i) { return c.k === 'date' && best.m[i]; });
     var dated = rowsOut.filter(function (r) { return r.date; }).length;
     var valid = rowsOut.length > 0 && dated >= Math.max(1, rowsOut.length * 0.5) && (dateFound || dated >= 3);
+    /* Carnet militaire : le jour est dans la colonne, le mois et l'année en haut des pages. Illisibles → on demandera. */
+    var days = rowsOut.filter(function (r) { return /^\s*\S{1,3}\s*$/.test(r.dateRaw || ''); }).length;
+    var needDate = !valid && tpl.dayOnly && rowsOut.length > 0 && days >= rowsOut.length * 0.5 && (!ctx.month || !ctx.year);
     return {
-      ok: valid, why: valid ? '' : (rowsOut.length ? 'pas de dates lisibles (ce n\'est peut-être pas une page de vols)' : 'aucune ligne de vol'), tpl: tpl.id, anchors: best.found, skew: ang,
+      ok: valid, needDate: needDate, seen: seen,
+      why: valid ? '' : needDate ? 'mois ou année illisible en haut de la page' : (rowsOut.length ? 'pas de dates lisibles (ce n\'est peut-être pas une page de vols)' : 'aucune ligne de vol'), tpl: tpl.id, anchors: best.found, skew: ang,
       pagesSeen: pages.filter(Boolean).length, months: ctx,
       ex: { isLogbookPage: true, pageSide: 'full', logbookFormat: tpl.name, timeNotation: 'h:mm', pageYear: ctx.year || '',
         rows: rowsOut, printedTotals: printed, comment: 'lecture par positions (' + tpl.name + ', ' + best.found + ' en-têtes)' }
@@ -527,6 +566,6 @@ var GRID = (function () {
     });
   }
 
-  return { read: read, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
+  return { read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
 })();
 if (typeof module !== 'undefined') module.exports = GRID;

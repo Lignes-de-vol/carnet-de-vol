@@ -133,6 +133,7 @@ nav button{position:relative}
 .rv .acts .v{background:var(--ok);color:#fff;border-color:var(--ok)}.rv .acts .x{color:var(--red);border-color:var(--red);background:#fff}
 .alert{background:#fff1e0;border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px}
 
+.mmodal{position:fixed;inset:0;background:rgba(10,20,35,.55);z-index:200;display:flex;align-items:center;justify-content:center;padding:14px}.mmodal .mbox{background:#fff;border-radius:16px;padding:16px;max-width:560px;width:100%;max-height:92vh;overflow:auto}
 </style>
 </head>
 <body>
@@ -871,7 +872,7 @@ function updateImportUI(){
   $('impStats').innerHTML='<div><b>'+s.pages+'</b>pages lues</div><div><b class="ok">'+s.added+'</b>vols ajoutés</div><div><b>'+s.review+'</b>à vérifier</div><div><b>'+(s.dupes+s.skipped)+'</b>doublons / déjà lus</div>';
   $('impBtns').innerHTML = IMP.running
     ? '<button class="btn sec" onclick="IMP.paused=!IMP.paused;updateImportUI()">'+(IMP.paused?'▶ Reprendre':'⏸ Pause')+'</button><button class="btn sec" onclick="stopImport()">■ Arrêter</button>'
-    : ((DATA.review||[]).length?'<button class="btn" onclick="show(\'review\')">Vérifier '+DATA.review.length+' ligne(s)</button>':'');
+    : ((DATA.review||[]).length?'<button class="btn" onclick="show(\'review\')">Vérifier '+DATA.review.length+' ligne(s)</button>':'')+(DIAG.length?'<button class="btn sec" onclick="dlDiag()">📥 Diagnostic de lecture</button>':'');
   $('impLog').innerHTML=IMP.log.slice(0,80).map(function(l){ return '<div class="'+(l.cls||'')+'">'+l.html+'</div>'; }).join('');
 }
 function stopImport(){ if (confirm('Arrêter l\'import ? Les pages déjà lues sont enregistrées ; tu pourras relancer avec les mêmes fichiers, elles seront sautées.')){ IMP.stop=true; IMP.paused=false; IMP.files=[]; } }
@@ -1032,10 +1033,10 @@ async function readPage(img, src){
 var DIAG=[];
 function dlDiag(){ var b=new Blob([JSON.stringify(DIAG)], {type:'application/json'}); var a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='diagnostic-lecture.json'; a.click(); }
 function scoreChk(c, g){ if (!g || !g.ok || !c || c.status!=='ok') return -999; return (c.totalCheck==='ok'?50:0)+(c.totalCheck==='écart'?-20:0)+c.toAdd*3-c.toReview*4+c.avgConf*10; }
-async function tryWords(label, words, W, H){
-  var g=GRID.read(words, W, H, {year:IMP.defaultYear||''});
+async function tryWords(label, words, W, H, force){
+  var g=GRID.read(words, W, H, force?{force:1, month:force.month, year:force.year}:{year:IMP.defaultYear||''});
   var chk=null; if (g.ok) chk=await api('dryRun', {extraction:g.ex, ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}});
-  return {label:label, g:g, chk:chk, score:scoreChk(chk,g), conf:words.length?words.reduce(function(a,w){ return a+(w.c==null?1:w.c); },0)/words.length:0};
+  return {label:label, words:words, W:W, H:H, g:g, chk:chk, score:scoreChk(chk,g), conf:words.length?words.reduce(function(a,w){ return a+(w.c==null?1:w.c); },0)/words.length:0};
 }
 async function visionWords(img){
   var c=img.canvas, s=Math.min(1, 2400/Math.max(c.width,c.height)), cv=c;
@@ -1074,13 +1075,39 @@ async function readPageFree(img, src){
     tries.push(t);
     best=tries.slice().sort(function(a,b){ return b.score-a.score; })[0];
   }
+  /* Mois / année illisibles en haut de page : on les demande (sans relire la page, donc sans consommer de lecture) */
+  var nd=tries.filter(function(t){ return t.g.needDate; }).sort(function(a,b){ return b.g.ex.rows.length-a.g.ex.rows.length; })[0];
+  if ((!best || !best.g.ok) && nd){
+    var ans=await askMonthYear(img, nd.g.seen);
+    if (ans){ IMP.lastMY=ans; var t2=await tryWords(nd.label, nd.words, nd.W, nd.H, ans); tries.push(t2); if (t2.g.ok) best=t2; }
+  }
   if (!best || !best.g.ok){
-    var why=(best&&best.g.why)||'rien de lisible';
+    var far=tries.slice().sort(function(a,b){ return ((b.g.ex&&b.g.ex.rows.length)||0)+(b.g.anchors||0)/100-((a.g.ex&&a.g.ex.rows.length)||0)-(a.g.anchors||0)/100; })[0]||best;
+    var why=((far&&far.g.why)||'rien de lisible')+(far&&far.label?' ['+far.label+(far.g.anchors?', '+far.g.anchors+' en-têtes':'')+(far.g.ex&&far.g.ex.rows?', '+far.g.ex.rows.length+' lignes':'')+']':'');
     /* erreur (et non « ignorée ») : la page pourra être relue plus tard, par exemple une fois le relais installé */
     throw new Error('page non lue : '+why+(RELAY?'':' (pour le manuscrit, installe le relais Cloud Vision)')+'. Astuce : photographie la double page entière, en-têtes compris, bien à plat.');
   }
   best.g.ex.comment=(best.g.ex.comment||'')+' · '+best.label;
   return {ex:best.g.ex, passes:tries.length, chk:best.chk};
+}
+
+function askMonthYear(img, seen){
+  return new Promise(function(resolve){
+    var c=img.canvas, top=document.createElement('canvas'), hh=Math.round(c.height*0.32);
+    top.width=c.width; top.height=hh; top.getContext('2d').drawImage(c,0,0,c.width,hh,0,0,c.width,hh);
+    var g=IMP.lastMY||{}, m=(seen&&seen.month)||g.month||'', y=(seen&&seen.year)||g.year||IMP.defaultYear||'';
+    if (!seen || (!seen.month && g.month)) { if (g.month){ m=g.month+1; if (m>12){ m=1; if (y) y=String(Number(y)+1); } } }
+    var MO=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+    var d=document.createElement('div'); d.className='mmodal';
+    d.innerHTML='<div class="mbox"><h3>Mois et année de cette page ?</h3><div class="hint">Ils sont écrits en haut des pages mais je n\'arrive pas à les lire. Les jours, eux, sont lus.</div>'+
+      '<img src="'+top.toDataURL('image/jpeg',0.7)+'" style="width:100%;border-radius:8px;margin:8px 0">'+
+      '<div class="row"><select id="mm-m" style="flex:2">'+MO.map(function(n,i){ return '<option value="'+(i+1)+'"'+(Number(m)===i+1?' selected':'')+'>'+n+'</option>'; }).join('')+'</select>'+
+      '<input id="mm-y" inputmode="numeric" maxlength="4" placeholder="année" value="'+esc(y)+'" style="flex:1"></div>'+
+      '<div class="row" style="margin-top:12px"><button class="btn sec" id="mm-no">Passer cette page</button><button class="btn" id="mm-ok">Valider</button></div></div>';
+    document.body.appendChild(d);
+    $('mm-ok').onclick=function(){ var yy=$('mm-y').value.trim(); if(!/^(19|20)\d\d$/.test(yy)){ toast('Année sur 4 chiffres, ex. 2010'); return; } var mo=Number($('mm-m').value); d.remove(); resolve({month:mo, year:yy}); };
+    $('mm-no').onclick=function(){ d.remove(); resolve(null); };
+  });
 }
 
 /* ---------- Appel Gemini : navigateur d'abord, serveur en secours ; quotas et modèles gérés ---------- */
