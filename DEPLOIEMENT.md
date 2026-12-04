@@ -1,6 +1,8 @@
 # ✈ Mettre le site Carnet de vol en ligne — guide pas à pas
 
-Compte 30 à 45 minutes la première fois. Tout est gratuit.
+Compte 30 à 45 minutes la première fois. **Tout est gratuit, pour toi comme pour les pilotes** : aucune carte bancaire n'est nécessaire. Si Google Cloud te propose un « essai gratuit » avec carte bancaire, ignore-le : il ne sert pas ici.
+
+Ce qui marche gratuitement dès le premier jour : saisie des vols, totaux, PDF dans le Drive, licences, import de l'ancienne version, **lecture des relevés HDV** (faite dans le téléphone). La lecture automatique des pages manuscrites viendra plus tard.
 
 Ce que tu vas fabriquer :
 
@@ -32,7 +34,10 @@ carnet-de-vol/
 
 ## Étape 1 — L'étagère : créer le dépôt GitHub
 
-1. Va sur **https://github.com**, puis **Sign up**. Choisis un pseudo, par exemple `mich2`. Ce pseudo apparaîtra dans l'adresse du site.
+1. **Tu as déjà un compte GitHub ? Garde-le**, ne crée pas de second compte : les conditions de GitHub n'autorisent qu'un compte gratuit par personne. Sinon : **https://github.com**, puis **Sign up**.
+   - Ton pseudo apparaîtra dans l'adresse du site (`https://PSEUDO.github.io/carnet-de-vol/`).
+   - S'il fait trop personnel, crée une **organisation** gratuite au nom de ta marque : **+** › **New organization** › **Free**. Le dépôt sera alors créé dans l'organisation (étape suivante, champ **Owner**), et l'adresse deviendra `https://MARQUE.github.io/carnet-de-vol/`.
+   - **Active la double authentification** : Settings › Password and authentication › **Two-factor authentication**. Ce compte contrôle l'appli qui écrit dans le Drive de tes utilisateurs.
 2. Une fois connecté, clique sur **+** en haut à droite, puis **New repository**.
 3. Remplis :
    - **Repository name** : `carnet-de-vol`
@@ -92,8 +97,9 @@ Une minute plus tard, le site est à jour.
 
 1. Ouvre **`https://mich2.github.io/carnet-de-vol/`**.
 2. Touche **Se connecter avec Google**, choisis ton compte, puis **Continuer**. En mode test, Google affiche un avertissement : c'est normal.
-3. L'appli crée dans **ton** Drive le dossier **Carnet de vol**. Tu peux saisir ton premier vol.
-4. **Sur iPhone** : Safari › Partager › **Sur l'écran d'accueil**. **Sur Android** : Chrome › ⋮ › **Ajouter à l'écran d'accueil**.
+3. L'écran **Bienvenue** te demande ton nom, ton adresse (obligatoire dans un carnet EASA), ton n° de licence, l'option **Sécurité civile** (colonne Largages) et l'option **VSV compté en IFR**. Tout reste modifiable dans ⚙.
+4. L'appli crée dans **ton** Drive le dossier **Carnet de vol**. Tu peux saisir ton premier vol.
+5. **Sur iPhone** : Safari › Partager › **Sur l'écran d'accueil**. **Sur Android** : Chrome › ⋮ › **Ajouter à l'écran d'accueil**.
 
 **Récupérer ton carnet de la version Apps Script** (ou celui de ton copain) :
 1. Dans Google Drive, ouvre la feuille **Carnet de vol – base de données**.
@@ -141,6 +147,46 @@ Tu as **deux adresses** :
 
 ---
 
+---
+
+## Étape 9 — Lecture des pages manuscrites (gratuite, plafonnée) — 20 min
+
+L'appli lit **elle-même** les PDF numériques et les pages imprimées. Pour l'**écriture à la main**, elle demande de l'aide à **Google Cloud Vision** : les **1000 premières pages de chaque mois sont gratuites**. Un petit **relais** (dans ton compte Google) compte les pages et **refuse au-delà de 950 par mois** : tu ne peux donc **jamais rien payer**. Google demande quand même une carte bancaire pour ouvrir le service.
+
+### 9.1 Ouvrir la facturation (carte demandée, 0 € facturé)
+1. Va sur **https://console.cloud.google.com/billing** (projet **Carnet de vol** sélectionné en haut).
+2. **Associer un compte de facturation** › **Créer un compte de facturation** : pays France, ta carte.
+   - Si Google propose l'**essai gratuit** (crédit offert), accepte-le. Au bout de 90 jours, un bandeau proposera **« Activer le compte complet »** : fais-le, sinon la lecture s'arrête (ça reste à 0 € grâce au plafond).
+3. **Filet de sécurité** : menu **Budgets et alertes** › **Créer un budget** › montant **1 €** › alertes par e-mail à 50 %, 90 %, 100 %.
+
+### 9.2 Activer Cloud Vision et créer sa clé
+1. Ouvre **https://console.cloud.google.com/apis/library/vision.googleapis.com** › **Activer**.
+2. Menu ☰ › **API et services** › **Identifiants** › **+ Créer des identifiants** › **Clé API**.
+3. Clique sur la clé créée › **Restrictions relatives aux API** › **Restreindre la clé** › coche seulement **Cloud Vision API** › **Enregistrer**.
+4. Copie la clé (elle commence par `AIza…`). **Ne la mets jamais dans le site** : elle va dans le relais.
+
+### 9.3 Installer le relais (Google Apps Script, gratuit)
+1. Va sur **https://script.google.com** › **Nouveau projet**. Renomme-le `Relais lecture carnet`.
+2. Efface le contenu de `Code.gs` et colle **tout** le fichier `relais-vision/Code.gs` du paquet › 💾 Enregistrer.
+3. À gauche, ⚙ **Paramètres du projet** › tout en bas **Propriétés du script** › **Ajouter une propriété** :
+   - `VISION_KEY` = ta clé `AIza…`
+   - `CLIENT_ID` = ton ID client (le même que dans `config.js`)
+   - (facultatif) `LIMITE_MOIS` = `950`
+   › **Enregistrer les propriétés du script**.
+4. En haut à droite : **Déployer** › **Nouveau déploiement** › roue ⚙ **Application Web** :
+   - Description : `relais` ; **Exécuter en tant que : Moi** ; **Qui a accès : Tout le monde** › **Déployer**.
+   - Google demande d'autoriser : choisis ton compte › « Google n'a pas validé cette application » › **Paramètres avancés** › **Accéder à Relais lecture carnet** › **Autoriser**.
+5. Copie l'**URL de l'application Web** (elle finit par `/exec`). Ouvre-la dans ton navigateur : tu dois voir `{"ok":true, … "utilisees":0, "plafond":950}`.
+
+### 9.4 Brancher le relais au site
+Dans GitHub, modifie **`config.js`** et **`beta/config.js`** : colle l'URL entre les apostrophes de `visionRelay: ''`. Commit. C'est tout.
+
+Le relais vérifie que chaque demande vient d'un pilote connecté à **ton** appli, compte les pages du mois (toutes versions et tous utilisateurs confondus) et s'arrête à 950. Au-delà, l'appli te dit de reprendre le mois suivant : les pages déjà lues ne sont jamais relues.
+
+**Pour de bons résultats :** photographier la **double page entière**, en-têtes compris, bien à plat, sans ombre ; ou mieux, utiliser le scanner du téléphone (Notes sur iPhone › appareil photo › Numériser ; Google Drive › + › Numériser). Si une page est mal lue, le bouton **📥 Diagnostic de lecture** (écran Import) produit un fichier à m'envoyer pour améliorer la lecture.
+
+---
+
 ## ✅ Avant de faire payer — la liste « zéro problème »
 
 | # | À faire | Pourquoi |
@@ -149,7 +195,8 @@ Tu as **deux adresses** :
 | 2 | **Statut** : micro-entreprise sur **autoentrepreneur.urssaf.fr** (gratuit) | Il faut un SIRET pour encaisser et le faire figurer dans les mentions légales. |
 | 3 | **Compléter** `mentions-legales.html`, `cgu.html`, `confidentialite.html` | Obligatoires pour un site qui vend (LCEN, Code de la consommation, RGPD). |
 | 4 | **Adhérer à un médiateur de la consommation** et l'indiquer dans les CGU | Obligatoire dès que tu vends à des particuliers. |
-| 5 | **Lecture IA en offre payante** : la clé Gemini doit avoir la facturation activée | Les conditions de Google imposent l'offre payante pour une appli proposée en Europe. Le mieux pour une version payante : une seule clé, la tienne, cachée derrière un petit serveur (je peux le faire), le coût étant inclus dans l'abonnement. |
+| 5 | **Lecture automatique des pages manuscrites** : relais Cloud Vision / Azure (gratuits jusqu'à un certain volume), puis Gemini en offre payante pour la version payante | L'offre gratuite de Gemini n'est pas autorisée pour une appli proposée en Europe. Les clés restent cachées dans un petit relais (je le construirai), le coût est refacturé dans l'abonnement ou à la page. |
+| 5 bis | **Quitter GitHub Pages pour un hébergeur qui accepte l'usage commercial** (Cloudflare Pages, Netlify… conditions à vérifier) avec ton nom de domaine | GitHub interdit d'utiliser Pages pour une activité commerciale ou un logiciel vendu en ligne (SaaS). Le déménagement est transparent : les données sont dans les Drive et liées à ton projet Google Cloud ; il suffit d'ajouter la nouvelle adresse dans les « Origines JavaScript autorisées ». |
 | 6 | **Publier l'appli chez Google** et faire **vérifier la marque** (nom, logo, liens vers les pages légales) | Supprime l'écran d'avertissement et la limite de 100 utilisateurs. |
 | 7 | **Paiement** (Stripe ou équivalent) | Je peux l'ajouter : lien de paiement + vérification de l'abonnement. |
 | 8 | **Faire relire CGU et confidentialité par un avocat** (quelques centaines d'euros) | Les modèles fournis sont une bonne base mais pas un avis juridique. Point d'attention : le droit de rétractation pour un abonnement numérique. |
