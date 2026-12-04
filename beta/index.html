@@ -14,6 +14,7 @@
 <script src="engine.js"></script>
 <script src="drive.js"></script>
 <script src="hdv.js"></script>
+<script src="grid.js"></script>
 <style>
 :root{
   --leather:#13233d; --leather2:#1d3354; --gold:#e2a052; --gold2:#f6d8b0;
@@ -151,6 +152,10 @@ nav button{position:relative}
 
 <script>
 /* =========================================================== Backend (Apps Script ou démo locale) */
+/* Lecture IA (Gemini) : désactivée tant que config.js ne contient pas « ai: true » (version gratuite = aucun service payant). */
+var AI_ON = CONFIG.ai === true;
+/* Lecture des pages manuscrites : relais Cloud Vision plafonné (gratuit), adresse dans config.js (visionRelay). */
+var RELAY = (CONFIG.visionRelay && /^https:\/\//.test(CONFIG.visionRelay)) ? CONFIG.visionRelay : '';
 var DEMO = !CONFIG.clientId || /COLLE|XXXX/i.test(CONFIG.clientId);
 var IS_GAS = !DEMO;   /* « vrai » stockage (Drive de l'utilisateur) ; le nom est hérité de la version Apps Script */
 var DEMO_SEED_REPORTS = [];
@@ -456,7 +461,7 @@ function renderSettings(){
     '<div class="hint">Décoché = ta convention actuelle : temps instructeur seulement dans la colonne Instructeur.</div><br>'+
     '<button class="btn" onclick="saveSet()">Enregistrer</button></div>';
   var th=Number(s.threshold)||0.8, mo=s.model||'gemini-3.8-flash', models=['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite'];
-  h+='<div class="card"><h3>Lecteur automatique (IA Gemini)</h3>'+
+  if (AI_ON) h+='<div class="card"><h3>Lecteur automatique (IA Gemini)</h3>'+
     '<label class="f">Clé API Gemini</label><div class="withbtn"><input id="s-key" type="password" autocomplete="off" placeholder="'+(s.hasKey?'•••••••• clé enregistrée':'colle ta clé AIza…')+'"><button type="button" class="mini" onclick="testKey()">Tester</button></div>'+
     '<div class="hint">Crée ta clé sur <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> › « Create API key », et <b>active la facturation</b> de ton projet Google (compte quelques centimes par page lue) : en Europe, les conditions de Google exigent l\'offre payante pour ce type d\'usage, et tes documents ne servent alors pas à entraîner l\'IA. Laisse vide pour garder la clé actuelle.</div><div id="keyres" class="hint"></div>'+
     '<label class="f">Modèle de lecture</label><select id="s-model">'+models.concat(models.indexOf(mo)<0?[mo]:[]).map(function(m){ return '<option'+(m===mo?' selected':'')+'>'+esc(m)+'</option>'; }).join('')+'</select>'+
@@ -786,13 +791,14 @@ function getReader(force){
 
 /* ---------- Écran Import ---------- */
 function renderImport(){
-  var hasKey = DATA.settings.hasKey || !IS_GAS;
+  var hasKey = AI_ON && (DATA.settings.hasKey || !IS_GAS);
   var iOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
   var nr=(DATA.review||[]).length;
   var h='';
-  if (!hasKey) h+='<div class="alert">🔑 Pour lire automatiquement les pages manuscrites, ajoute d\'abord ta clé de lecture dans <a href="#" onclick="show(\'settings\');return false">Réglages</a>.</div>';
+  if (AI_ON && !hasKey) h+='<div class="alert">🔑 Pour lire automatiquement les pages manuscrites, ajoute d\'abord ta clé de lecture dans <a href="#" onclick="show(\'settings\');return false">Réglages</a>.</div>';
   if (nr) h+='<div class="alert" onclick="show(\'review\')">🔎 <b>'+nr+' ligne(s) à vérifier</b> <u>ouvrir</u></div>';
   h+='<div class="card"><h3>Importer des archives de carnet</h3>'+
+     (AI_ON?'':'<div class="hint" style="margin-bottom:8px">L\'outil lit lui-même les PDF numériques et les pages imprimées. '+(RELAY?'Quand l\'écriture est difficile (manuscrit), il demande de l\'aide à <b>Google Cloud Vision</b> (gratuit, plafonné).':'La lecture du <b>manuscrit</b> sera active dès que le relais Cloud Vision sera installé (voir le guide).')+' <b>Photographie la double page entière</b>, en-têtes compris, bien à plat.</div>')+
      '<div class="drop" id="drop"><b>Photos, scans ou PDF de pages de carnet</b><br>manuscrites ou imprimées, même de mauvaise qualité'+
      (iOS?'':'<br><span style="font-size:12px">Glisse ici des fichiers ou un dossier entier</span>')+
      '<div class="pick">'+
@@ -810,6 +816,7 @@ function renderImport(){
      '<div class="hint">Le PDF « HDV Personnel Aéronef » (ou sa photo) est lu <b>par l\'outil lui-même</b>, sans service extérieur : heures de jour, de nuit et totaux par type d\'avion, contrôlés ligne par ligne, puis ajoutés à tes reports.</div>'+
      '<div class="pick" style="justify-content:flex-start"><label>🎖️ Choisir le relevé HDV<input type="file" id="pkHdv" accept="application/pdf,.pdf,image/*"></label></div><div id="hdvRes"></div></div>';
   h+='<button class="btn sec" onclick="loadHistory()">Historique des imports</button><div id="hist"></div>';
+  if (DIAG.length) h+='<button class="btn sec" style="margin-top:8px" onclick="dlDiag()">📥 Diagnostic de lecture ('+DIAG.length+' page(s)) — à m\'envoyer si une page est mal lue</button>';
   $('app').innerHTML=h;
   bindImport();
   var ph=$('pkHdv'); if (ph) ph.addEventListener('change', function(){ var f=ph.files[0]; ph.value=''; if (f) importHdv(f); });
@@ -889,7 +896,7 @@ async function runImport(){
   wakeOn(); updateImportUI(); if (VIEW==='home') render();
   try {
     await getReader(true);
-    if (IS_GAS && !READER.key) throw new Fatal('Clé Gemini manquante : ajoute-la dans Réglages.');
+    if (AI_ON && IS_GAS && !READER.key) throw new Fatal('Clé Gemini manquante : ajoute-la dans Réglages.');
     while (IMP.files.length && !IMP.stop){
       var file=IMP.files.shift(); IMP.iFile++; IMP.curFile=file.relPath||file.webkitRelativePath||file.name; IMP.curPage=''; IMP.nPages=0;
       try { await processFile(file); }
@@ -904,7 +911,7 @@ async function runImport(){
     var m=e&&e.message?e.message:String(e);
     setStatus((e&&e.quotaDay?'⏳ ':'⛔ ')+m);
     logLine((e&&e.quotaDay?'⏳ ':'⛔ ')+esc(m), 'ko');
-    if (e && e.quotaDay) toast('Quota Gemini du jour atteint : relance l\'import demain avec les mêmes fichiers, rien ne sera relu deux fois.', 7000);
+    if (e && e.quotaDay) toast(AI_ON?'Quota Gemini du jour atteint : relance l\'import demain avec les mêmes fichiers, rien ne sera relu deux fois.':m, 8000);
     IMP.files=[];
   }
   IMP.running=false; wakeOff();
@@ -931,7 +938,7 @@ async function processFile(file){
     try {
       setStatus('Préparation de l\'image…');
       var img = isPdf ? canvasImg(await renderPdfPage(pdf,p)) : await imageFromFile(file, buf);
-      var r = await readPage(img);
+      var r = await readPage(img, isPdf?{pdf:pdf, p:p}:null);
       IMP.stats.pages++;
       var meta={pageId:id, fileName:IMP.curFile, pageNo:n>1?p:'', img:img};
       var side=(r.ex.pageSide||'').toLowerCase();
@@ -997,7 +1004,8 @@ function contextText(){
   if (IMP.defaultYear) t+=' If no year is written anywhere, the flights are from '+IMP.defaultYear+'.';
   return t;
 }
-async function readPage(img){
+async function readPage(img, src){
+  if (!AI_ON) return readPageFree(img, src);
   setStatus('Lecture par l\'IA…');
   var parts=[{inline_data:{mime_type:img.mime, data:img.b64}}, {text:READER.prompt+contextText()}];
   var ex=await callGemini(parts), passes=1;
@@ -1018,6 +1026,61 @@ async function readPage(img){
     if (enough && score(chk2) >= score(chk)) return {ex:ex2, passes:2, chk:chk2};
   } catch(e){ if (e && (e.quotaDay || e.fatal)) throw e; }
   return {ex:ex, passes:passes, chk:chk};
+}
+
+/* ---------- Lecture gratuite : l'outil lit d'abord lui-même ; s'il doute, Cloud Vision (relais plafonné) ---------- */
+var DIAG=[];
+function dlDiag(){ var b=new Blob([JSON.stringify(DIAG)], {type:'application/json'}); var a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='diagnostic-lecture.json'; a.click(); }
+function scoreChk(c, g){ if (!g || !g.ok || !c || c.status!=='ok') return -999; return (c.totalCheck==='ok'?50:0)+(c.totalCheck==='écart'?-20:0)+c.toAdd*3-c.toReview*4+c.avgConf*10; }
+async function tryWords(label, words, W, H){
+  var g=GRID.read(words, W, H, {year:IMP.defaultYear||''});
+  var chk=null; if (g.ok) chk=await api('dryRun', {extraction:g.ex, ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}});
+  return {label:label, g:g, chk:chk, score:scoreChk(chk,g), conf:words.length?words.reduce(function(a,w){ return a+(w.c==null?1:w.c); },0)/words.length:0};
+}
+async function visionWords(img){
+  var c=img.canvas, s=Math.min(1, 2400/Math.max(c.width,c.height)), cv=c;
+  if (s<1){ cv=document.createElement('canvas'); cv.width=Math.round(c.width*s); cv.height=Math.round(c.height*s); cv.getContext('2d').drawImage(c,0,0,cv.width,cv.height); }
+  var b64=cv.toDataURL('image/jpeg',0.85).split(',')[1];
+  await needToken();
+  var r=await fetch(RELAY, {method:'POST', body:JSON.stringify({token:AUTH.token, image:b64})});
+  var j=await r.json();
+  if (!j.ok){ if (j.quota) throw new QuotaDay('Lecture gratuite du mois épuisée ('+j.plafond+' pages) : relance l\'import le mois prochain avec les mêmes fichiers, rien ne sera relu deux fois.'); throw new Error(j.error||'relais Cloud Vision indisponible'); }
+  IMP.visionUsed=j.utilisees+' / '+j.plafond;
+  return {words:j.words, W:cv.width, H:cv.height};
+}
+async function readPageFree(img, src){
+  var tries=[], nat;
+  try {
+    if (src && src.pdf){
+      setStatus('Lecture du texte du PDF…');
+      var page=await src.pdf.getPage(src.p);
+      nat=await GRID.pdfWords(page, img.canvas.width/page.getViewport({scale:1}).width);
+      if (nat.words.length>=40) tries.push(await tryWords('texte du PDF', nat.words, nat.W, nat.H));
+    }
+    if (!tries.length || tries[0].score<0){
+      setStatus('Lecture par l\'outil (texte imprimé)…');
+      nat=await GRID.tessWords(img.canvas, function(p){ setStatus('Lecture par l\'outil… '+Math.round(p*100)+' %'); });
+      tries.push(await tryWords('lecture de l\'outil', nat.words, nat.W, nat.H));
+    }
+  } catch(e){ if (e && (e.quotaDay||e.fatal)) throw e; }
+  var best=tries.slice().sort(function(a,b){ return b.score-a.score; })[0];
+  var rows=best&&best.g.ok?best.g.ex.rows.length:0;
+  var sure = best && best.g.ok && rows>0 && best.chk && best.chk.totalCheck!=='écart' && best.chk.toReview<=Math.max(1, rows*0.2) && best.conf>=0.8;
+  if (!sure && RELAY){
+    setStatus('Écriture difficile → lecture par Google Cloud Vision…');
+    var v=await visionWords(img);
+    var t=await tryWords('Cloud Vision', v.words, v.W, v.H);
+    DIAG.push({file:IMP.curFile, page:IMP.curPage, W:v.W, H:v.H, words:v.words, tpl:t.g.tpl, anchors:t.g.anchors, rows:t.g.ex.rows.length, why:t.g.why||''});
+    tries.push(t);
+    best=tries.slice().sort(function(a,b){ return b.score-a.score; })[0];
+  }
+  if (!best || !best.g.ok){
+    var why=(best&&best.g.why)||'rien de lisible';
+    /* erreur (et non « ignorée ») : la page pourra être relue plus tard, par exemple une fois le relais installé */
+    throw new Error('page non lue : '+why+(RELAY?'':' (pour le manuscrit, installe le relais Cloud Vision)')+'. Astuce : photographie la double page entière, en-têtes compris, bien à plat.');
+  }
+  best.g.ex.comment=(best.g.ex.comment||'')+' · '+best.label;
+  return {ex:best.g.ex, passes:tries.length, chk:best.chk};
 }
 
 /* ---------- Appel Gemini : navigateur d'abord, serveur en secours ; quotas et modèles gérés ---------- */
@@ -1272,12 +1335,31 @@ var DOC_CATS = [
   ['licence','🪪','Licences'], ['qualif','✈','Qualifications'], ['medical','🩺','Certificats médicaux'],
   ['fcl055','🗣','Compétence linguistique (FCL.055)'], ['autre','📎','Autres documents']
 ];
-var DOC_TITLES = ['Licence PPL(A)','Licence CPL(A)','Licence ATPL(A)','Licence LAPL(A)','Licence de pilote militaire',
-  'Qualification SEP','Qualification MEP','Qualification IR(A) SE','Qualification IR(A) ME','Qualification de type A320','Qualification de type B737',
-  'Qualification FI(A)','Qualification CRI','Qualification de vol de nuit',
-  'Certificat médical classe 1','Certificat médical classe 2','Certificat médical LAPL',
-  'FCL.055 anglais niveau 4','FCL.055 anglais niveau 5','FCL.055 anglais niveau 6','FCL.055 français',
-  'Certificat de radiotéléphonie','Résultats examens ATPL théoriques','Attestation MCC','Attestation JOC / APS MCC','Passeport','Badge aéroport'];
+var DOC_TITLES = [
+  /* Licences */
+  'Licence ATPL(A)','Licence CPL(A)','Licence PPL(A)','Licence LAPL(A)','Licence MPL',
+  'Licence ATPL(H)','Licence CPL(H)','Licence PPL(H)','Licence LAPL(H)','Licence SPL (planeur)','Licence BPL (ballon)',
+  'Brevet de pilote militaire','Brevet de pilote de chasse','Brevet et licence ULM','Licence de pilote de drone',
+  /* Qualifications */
+  'Qualification SEP (monomoteur à pistons)','Qualification MEP (multimoteur à pistons)','Qualification SET (monoturbine)','Qualification TMG',
+  'Qualification IR(A) SE','Qualification IR(A) ME','Qualification CB-IR / EIR','Qualification de vol de nuit','Qualification montagne',
+  'Qualification voltige','Qualification remorquage','Qualification HPA (haute performance)','Qualification de type A320','Qualification de type A350',
+  'Qualification de type B737','Qualification de type B777','Qualification de type ATR','Qualification de type (autre)',
+  'Qualification FI(A) instructeur','Qualification CRI','Qualification IRI','Qualification TRI','Qualification SFI','Qualification MCCI',
+  'Qualification d\'instructeur militaire','Autorisation d\'examinateur (FE, TRE, CRE, IRE)',
+  /* Médical et langues */
+  'Certificat médical classe 1','Certificat médical classe 2','Certificat médical LAPL','Aptitude médicale militaire',
+  'FCL.055 anglais niveau 4','FCL.055 anglais niveau 5','FCL.055 anglais niveau 6','FCL.055 français','TOEIC / test d\'anglais',
+  /* Attestations et divers */
+  'Certificat de radiotéléphonie (FCL.058)','Examens théoriques ATPL','Examens théoriques CPL','Examens théoriques IR','Attestation MCC','Attestation APS MCC / JOC',
+  'Attestation UPRT','Attestation CRM','Formation marchandises dangereuses (DGR)','Sûreté aéroportuaire','Badge aéroport','Passeport','Carte d\'identité','Relevé d\'heures (HDV)'];
+/* Catégorie déduite du nom choisi */
+function docCatOf(t){ var s=String(t||'').toUpperCase();
+  if (/^LICENCE|^BREVET/.test(s)) return 'licence';
+  if (/M[ÉE]DICAL|APTITUDE M/.test(s)) return 'medical';
+  if (/FCL\.?055|TOEIC|ANGLAIS/.test(s)) return 'fcl055';
+  if (/^QUALIFICATION|EXAMINATEUR/.test(s)) return 'qualif';
+  return ''; }
 var DOCEDIT=null, DOCUP=[], DOCRM=[], THUMBS={};
 
 function catInfo(c){ for (var i=0;i<DOC_CATS.length;i++) if (DOC_CATS[i][0]===c) return DOC_CATS[i]; return DOC_CATS[4]; }
@@ -1342,10 +1424,10 @@ function renderDocForm(){
     DOCUP.map(function(u,i){ return '<div class="th new"><img src="'+(u.preview||'')+'" alt=""><span>'+(u.preview?'':'PDF')+'</span><button onclick="rmDocUp('+i+')">✕</button></div>'; }).join('')+
     '</div><div class="pick" style="justify-content:flex-start"><label>📄 Ajouter un fichier<input type="file" id="docFile" multiple accept="image/*,application/pdf,.pdf,.heic,.heif"></label>'+
     (iOS?'<label>📸 Photographier<input type="file" id="docCam" accept="image/*" capture="environment"></label>':'')+'</div>'+
-    (DOCUP.length&&(DATA.settings.hasKey||!IS_GAS)?'<button type="button" class="btn sec" style="margin-top:10px" id="docRead" onclick="readDocAI()">🔍 Lire automatiquement le document</button>':'')+
+    (DOCUP.length&&AI_ON&&(DATA.settings.hasKey||!IS_GAS)?'<button type="button" class="btn sec" style="margin-top:10px" id="docRead" onclick="readDocAI()">🔍 Lire automatiquement le document</button>':'')+
     '<div id="docAiMsg" class="hint"></div>'+
     '<label class="f">Catégorie</label><select id="d-cat">'+DOC_CATS.map(function(c){ return '<option value="'+c[0]+'"'+(c[0]===d.cat?' selected':'')+'>'+c[1]+' '+esc(c[2])+'</option>'; }).join('')+'</select>'+
-    '<label class="f">Nom du document</label><input id="d-title" list="dl-doc" value="'+esc(d.title)+'" placeholder="ex. Licence CPL(A), Certificat médical classe 1">'+
+    '<label class="f">Nom du document</label><input id="d-title" list="dl-doc" value="'+esc(d.title)+'" placeholder="Touche pour choisir : ATPL, classe 1, SEP, IR…" oninput="var c=docCatOf(this.value); if(c) $(\'d-cat\').value=c;">'+
     '<datalist id="dl-doc">'+DOC_TITLES.map(function(t){ return '<option value="'+esc(t)+'">'; }).join('')+'</datalist>'+
     '<label class="f">Numéro</label><input id="d-number" value="'+esc(d.number)+'" placeholder="ex. FRA.FCL.PA.12345">'+
     '<div class="row"><div><label class="f">Délivré le</label><input type="date" id="d-issued" value="'+esc(d.issued)+'"></div>'+
@@ -1406,7 +1488,7 @@ async function addDocFiles(list){
   }
   renderDocForm();
   var empty=!DOCEDIT.title && !DOCEDIT.expiry && !DOCEDIT.number;
-  if (empty && DOCUP.length && (DATA.settings.hasKey||!IS_GAS)) readDocAI();
+  if (empty && DOCUP.length && AI_ON && (DATA.settings.hasKey||!IS_GAS)) readDocAI();
 }
 function rmDocUp(i){ keepDocFields(); DOCUP.splice(i,1); renderDocForm(); }
 function rmDocFile(fid){ if (!confirm('Retirer ce fichier ? Il sera mis à la corbeille de ton Drive à l\'enregistrement.')) return; keepDocFields(); DOCRM.push(fid); renderDocForm(); }
