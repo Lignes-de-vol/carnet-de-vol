@@ -8,5 +8,5 @@ window.CARNET_CONFIG = {
   clientId: '815849581838-hml6fkkngtv9n6but4uus07tku3hbtms.apps.googleusercontent.com',
   channel: 'stable',
   brand: 'Carnet de vol',   // nom affiché (choisis ta marque, vérifiée sur l'INPI)
-  visionRelay: ''
+  visionRelay: 'https://script.google.com/macros/s/AKfycbwW2AGPMQGsuTdXt0gomhuOqsAzPw0siuZ3aVUtTsDahn9mR-7MJbdH8hQS94rPvZ4-6w/exec'
 };
