@@ -321,6 +321,10 @@ var SERVER = {
     return persist().then(publicData);
   },
   rejectReview: function (ids) {
+    /* les pages dont on rejette des lignes pourront être relues (sinon un nouvel import les sauterait comme « déjà lues ») */
+    var imgs = {};
+    STORE.review.forEach(function (r) { if (ids.indexOf(r.id) >= 0) { try { var sj = JSON.parse(r.src || '{}'); if (sj.img) imgs[sj.img] = 1; } catch (e) {} } });
+    STORE.imports.forEach(function (im) { if (im.img && imgs[im.img] && im.status === 'ok') { im.status = 'à relire'; im.updated = nowIso(); } });
     STORE.review = STORE.review.filter(function (r) { return ids.indexOf(r.id) < 0; });
     ids.forEach(function (id) { tomb('review', id); });
     return persist().then(publicData);
