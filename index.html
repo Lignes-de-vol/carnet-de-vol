@@ -166,6 +166,18 @@ nav button{position:relative}
 .yrs .y i{display:block;width:100%;max-width:44px;background:var(--gold);border-radius:6px 6px 0 0;min-height:2px}
 .yrs .y.on i{background:var(--leather)}
 .yrs .y b{font-size:11px;font-variant-numeric:tabular-nums;margin-bottom:3px}.yrs .y span{font-size:11px;color:var(--mute);margin-top:4px}
+/* Visionneuse plein écran (zoom sur la page d'origine) */
+.strip{cursor:zoom-in}
+#zoomov{position:fixed;inset:0;z-index:9999;background:#15171b;display:flex;flex-direction:column;color:#fff}
+#zoomov .zbar,#zoomov .zact{display:flex;gap:6px;padding:8px;align-items:center}
+#zoomov .zbar{padding-top:max(8px,env(safe-area-inset-top))}
+#zoomov .zact{padding-bottom:max(10px,env(safe-area-inset-bottom))}
+#zoomov button{background:#2b2f36;color:#fff;border:0;border-radius:10px;min-height:42px;padding:0 14px;font-size:16px;font-weight:600}
+#zoomov .zact button{flex:1}
+#zoomov .zact .v{background:#1f7a46}#zoomov .zact .x{background:#8c2a24}
+#zoomov .zst{flex:1;overflow:hidden;position:relative;touch-action:none;cursor:grab}
+#zoomov .zst canvas{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none}
+#zoomov .zhint{font-size:12px;opacity:.7;text-align:center;padding:0 8px}
 </style>
 </head>
 <body>
@@ -614,7 +626,7 @@ function renderSettings(){
     '<div class="hint">Tu utilisais la version « Google Apps Script » ? Ouvre ta feuille <b>Carnet de vol – base de données</b> dans Google Drive › Fichier › Télécharger › <b>Microsoft Excel (.xlsx)</b>, puis choisis ce fichier ici. Vols, lignes à vérifier, reports et fiches de licences sont repris ; rien n\'est importé deux fois.</div>'+
     '<div class="pick" style="justify-content:flex-start"><label>📥 Choisir le fichier .xlsx<input type="file" id="oldXlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div><div id="oldRes" class="hint">'+(OLDRES||'')+'</div></div>';
   if (IS_GAS && DATA.user) h+='<div class="card"><h3>Compte</h3><div style="font-size:15px">'+esc(DATA.user.displayName||'')+'<br><span class="hint">'+esc(DATA.user.emailAddress||'')+'</span></div><br>'+
-    '<button class="btn sec" onclick="signOut()">Se déconnecter</button><div class="hint" style="margin-top:10px">'+LEGAL_LINKS+'</div><div class="hint" style="margin-top:8px">Version '+esc(DATA.channel==='beta'?'bêta':'stable')+' · format des données v'+DATA_VERSION+'</div></div>';
+    '<button class="btn sec" onclick="signOut()">Se déconnecter</button><div class="hint" style="margin-top:10px">'+LEGAL_LINKS+'</div><div class="hint" style="margin-top:8px">Version '+esc(DATA.channel==='beta'?'bêta':'stable')+' · format des données v'+DATA_VERSION+' · lecteur '+esc((window.GRID&&GRID.VERSION)||'ancien')+'</div></div>';
   h+='<div class="card hint">Saisie des durées : 1:30 · 1h30 · 130 · 1,5 · 90m. Les heures de bloc sont en UTC ; le total se calcule tout seul (passage de minuit géré).</div>';
   $('app').innerHTML=h;
   document.querySelectorAll('[data-seg="th"] button').forEach(function(b){ b.addEventListener('click', function(){
@@ -722,7 +734,7 @@ function stepper(id, label){
 function renderForm(){
   var e=EDIT, sim=e.kind==='SIM', h='';
   if (e.reviewId) h+='<div class="alert">🔎 Correction d\'une ligne importée. Points à contrôler : <b>'+esc(e.doubts||'—')+'</b></div>';
-  if (e.src && srcInfo(e.src).img) h+='<div class="card"><h3>Ligne d\'origine</h3><div class="stripbox" id="srcBox"><canvas class="strip" id="srcStrip"></canvas></div><div class="hint">'+esc(srcInfo(e.src).file)+(srcInfo(e.src).page?' · page '+esc(srcInfo(e.src).page):'')+' · <a href="#" onclick="toggleFull(event)">page entière</a></div></div>';
+  if (e.src && srcInfo(e.src).img) h+='<div class="card"><h3>Ligne d\'origine</h3><div class="stripbox" id="srcBox"><canvas class="strip" id="srcStrip"></canvas></div><div class="hint">'+esc(srcInfo(e.src).file)+(srcInfo(e.src).page?' · page '+esc(srcInfo(e.src).page):'')+' · <a href="#" onclick="toggleFull(event)">page entière</a> · <a href="#" onclick="event.preventDefault();openZoom(srcInfo(EDIT.src))">🔍 zoomer</a></div></div>';
   h+='<div class="card">'+seg('kind',[['FLT','✈ Vol'],['SIM','🖥 Simulateur']],e.kind)+
      '<label class="f">Date</label><input type="date" id="date" value="'+esc(e.date)+'">'+
      '<div class="hint">Un vol oublié ? Mets simplement sa date : il se range au bon endroit et tous les totaux sont recalculés.</div>';
@@ -766,7 +778,7 @@ function renderForm(){
   $('app').innerHTML=h;
   bindForm();
   if (!sim) { refreshAuto(false); }
-  if (e.src && srcInfo(e.src).img) drawStrip($('srcStrip'), srcInfo(e.src), false);
+  if (e.src && srcInfo(e.src).img){ drawStrip($('srcStrip'), srcInfo(e.src), false); $('srcStrip').addEventListener('click', function(){ openZoom(srcInfo(EDIT.src)); }); }
 }
 function val(id){ var el=$(id); return el?el.value:''; }
 function readForm(){
@@ -1207,7 +1219,7 @@ async function readPageFree(img, src){
     setStatus('Écriture difficile → lecture par Google Cloud Vision…');
     var v=await visionWords(img);
     var t=await tryWords('Cloud Vision', v.words, v.W, v.H);
-    DIAG.push({file:IMP.curFile, page:IMP.curPage, W:v.W, H:v.H, words:v.words, tpl:t.g.tpl, anchors:t.g.anchors, rows:t.g.ex.rows.length, why:t.g.why||''});
+    DIAG.push({file:IMP.curFile, page:IMP.curPage, W:v.W, H:v.H, words:v.words, tpl:t.g.tpl, anchors:t.g.anchors, rows:t.g.ex.rows.length, why:t.g.why||'', v:GRID.VERSION||'ancien'});
     tries.push(t);
     best=tries.slice().sort(function(a,b){ return b.score-a.score; })[0];
   }
@@ -1223,7 +1235,7 @@ async function readPageFree(img, src){
     var far=tries.slice().sort(function(a,b){ return ((b.g.ex&&b.g.ex.rows.length)||0)+(b.g.anchors||0)/100-((a.g.ex&&a.g.ex.rows.length)||0)-(a.g.anchors||0)/100; })[0]||best;
     var why=((far&&far.g.why)||'rien de lisible')+(far&&far.label?' ['+far.label+(far.g.anchors?', '+far.g.anchors+' en-têtes':'')+(far.g.ex&&far.g.ex.rows?', '+far.g.ex.rows.length+' lignes':'')+']':'');
     /* erreur (et non « ignorée ») : la page pourra être relue plus tard, par exemple une fois le relais installé */
-    throw new Error('page non lue : '+why+(RELAY?'':' (pour le manuscrit, installe le relais Cloud Vision)')+'. Astuce : photographie la double page entière, en-têtes compris, bien à plat.');
+    throw new Error('page non lue : '+why+(RELAY?'':' (pour le manuscrit, installe le relais Cloud Vision)')+'. Astuce : photographie la double page entière, en-têtes compris, bien à plat. (lecteur '+(window.GRID&&GRID.VERSION||'ancien')+')');
   }
   best.g.ex.comment=(best.g.ex.comment||'')+' · '+best.label;
   return {ex:best.g.ex, passes:tries.length, chk:best.chk};
@@ -1428,6 +1440,67 @@ function drawStrip(cv, info, full){
     cv.dataset.full=full?'1':'';
   }).catch(function(){ cv.style.display='none'; });
 }
+/* Ouvre la page entière en plein écran, centrée sur la ligne lue : pincer / molette / double-tap pour zoomer, glisser pour se déplacer. */
+function openZoom(info, revId){
+  if (!info || !info.img) return;
+  pageImage(info.img).then(function(im){
+    var old=$('zoomov'); if (old) old.remove();
+    var W=im.naturalWidth, H=im.naturalHeight, b=info.box, hasBox=Array.isArray(b)&&b.length===4&&b[2]>b[0]&&b[3]>b[1];
+    var ov=document.createElement('div'); ov.id='zoomov';
+    ov.innerHTML='<div class="zbar"><button data-z="-" aria-label="Dézoomer">−</button><button data-z="+" aria-label="Zoomer">+</button><button data-z="row">Ligne</button><button data-z="fit">Page</button><span style="flex:1"></span><button data-z="x" aria-label="Fermer">✕</button></div>'+
+      '<div class="zst"><canvas></canvas></div><div class="zhint">Pince ou double-tape pour zoomer · glisse pour te déplacer</div>'+
+      (revId?'<div class="zact"><button class="v" data-z="ok">✓ Valider</button><button data-z="fix">✎ Corriger</button><button class="x" data-z="rej">✗</button></div>':'');
+    document.body.appendChild(ov);
+    var st=ov.querySelector('.zst'), cv=ov.querySelector('canvas'); cv.width=W; cv.height=H;
+    var x=cv.getContext('2d'); x.drawImage(im,0,0);
+    var bx, by, bw, bh;
+    if (hasBox){
+      bx=b[1]/1000*W; by=b[0]/1000*H; bw=(b[3]-b[1])/1000*W; bh=(b[2]-b[0])/1000*H;
+      x.fillStyle='rgba(0,0,0,.28)'; x.fillRect(0,0,W,by); x.fillRect(0,by+bh,W,H-by-bh);
+      x.strokeStyle='rgba(214,178,94,.95)'; x.lineWidth=Math.max(3,W/350); x.strokeRect(bx,by,bw,bh);
+    }
+    var s=1, tx=0, ty=0, minS=0.1;
+    var apply=function(){ cv.style.transform='translate('+tx+'px,'+ty+'px) scale('+s+')'; };
+    var R=function(){ return st.getBoundingClientRect(); };
+    var fit=function(){ var r=R(); s=minS=Math.min(r.width/W, r.height/H); tx=(r.width-W*s)/2; ty=(r.height-H*s)/2; apply(); };
+    var row=function(){
+      if (!hasBox) return fit();
+      var r=R(), fw=r.width/W; minS=Math.min(r.width/W, r.height/H);
+      s=Math.max(fw, Math.min(r.height/(bh*6), fw*3));
+      tx = W*s>r.width ? Math.max(r.width-W*s, Math.min(0, (bw*s>r.width ? -bx*s+10 : r.width/2-(bx+bw/2)*s))) : (r.width-W*s)/2;
+      ty=r.height/2-(by+bh/2)*s; apply();
+    };
+    var zoomAt=function(f,px,py){ var ns=Math.max(minS*0.8, Math.min(minS*25, s*f)); tx=px-(px-tx)*ns/s; ty=py-(py-ty)*ns/s; s=ns; apply(); };
+    var close=function(){ ov.remove(); document.removeEventListener('keydown', key); };
+    var key=function(e){ if (e.key==='Escape') close(); };
+    document.addEventListener('keydown', key);
+    ov.addEventListener('click', function(e){
+      var z=e.target.getAttribute && e.target.getAttribute('data-z'); if (!z) return;
+      var r=R();
+      if (z==='+') zoomAt(1.5, r.width/2, r.height/2); else if (z==='-') zoomAt(1/1.5, r.width/2, r.height/2);
+      else if (z==='fit') fit(); else if (z==='row') row(); else if (z==='x') close();
+      else if (z==='ok'){ close(); valRev(revId); } else if (z==='fix'){ close(); openForm(revId,true); } else if (z==='rej'){ close(); rejRev(revId); }
+    });
+    st.addEventListener('wheel', function(e){ e.preventDefault(); var r=R(); zoomAt(e.deltaY<0?1.15:1/1.15, e.clientX-r.left, e.clientY-r.top); }, {passive:false});
+    var pts={}, last=null, lastTap=0;
+    var mid=function(){ var a=Object.keys(pts).map(function(k){ return pts[k]; }), r=R(); return { x:(a[0].x+a[1].x)/2-r.left, y:(a[0].y+a[1].y)/2-r.top, d:Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y) }; };
+    st.addEventListener('pointerdown', function(e){
+      st.setPointerCapture(e.pointerId); pts[e.pointerId]={x:e.clientX,y:e.clientY};
+      var n=Object.keys(pts).length;
+      if (n===1){ var now=Date.now(); if (now-lastTap<300){ var r=R(); zoomAt(2, e.clientX-r.left, e.clientY-r.top); lastTap=0; } else lastTap=now; }
+      last = n===2 ? mid() : null;
+    });
+    st.addEventListener('pointermove', function(e){
+      var p=pts[e.pointerId]; if (!p) return;
+      var n=Object.keys(pts).length;
+      if (n===1){ tx+=e.clientX-p.x; ty+=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY; apply(); }
+      else if (n===2){ p.x=e.clientX; p.y=e.clientY; var m=mid(); if (last && last.d>0){ tx+=m.x-last.x; ty+=m.y-last.y; zoomAt(m.d/last.d, m.x, m.y); } last=m; }
+    });
+    var up=function(e){ delete pts[e.pointerId]; last = Object.keys(pts).length===2 ? mid() : null; };
+    st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+    requestAnimationFrame(row);
+  }).catch(function(){ toast('Image d\'origine introuvable'); });
+}
 function toggleFull(e){ e.preventDefault(); var cv=$('srcStrip'); if (!cv) return; var full=cv.dataset.full!=='1'; $('srcBox').classList.toggle('full', full); drawStrip(cv, srcInfo(EDIT.src), full); }
 function rvDetail(f){
   var sim=f.kind==='SIM', a=[];
@@ -1448,7 +1521,8 @@ function renderReview(){
   if (!list.length){ $('app').innerHTML='<div class="card" style="text-align:center">✓ Rien à vérifier.<br><br><button class="btn sec" onclick="show(\'import\')">Retour à l\'import</button></div>'; return; }
   h+='<div class="card"><h3>'+list.length+' ligne(s) à vérifier</h3><div class="hint">Compare la lecture avec la bande d\'image (la ligne est encadrée). <b>Valider</b> l\'ajoute au carnet, <b>Corriger</b> ouvre la fiche, <b>✗</b> la rejette. Ces lignes ne comptent pas dans tes totaux tant qu\'elles ne sont pas validées.</div>'+
      '<div class="row" style="margin-top:10px"><button class="btn sec" onclick="validateAll()">Tout valider</button><button class="btn sec" style="color:#b3261e" onclick="rejectAll()">🗑 Tout rejeter</button></div>'+
-     '<button class="btn" style="margin-top:8px" onclick="reanalyze()">♻️ Réanalyser avec le nouveau lecteur</button>'+
+     '<button class="btn" style="margin-top:8px" onclick="reanalyze()">♻️ Réappliquer les règles (sans relire les photos)</button>'+
+     '<div class="hint" style="margin-top:4px">Pour profiter d\'un nouveau lecteur : 🗑 rejette le groupe du fichier, puis réimporte la photo.</div>'+
      (bilanIds().length?'<button class="btn" style="margin-top:8px" onclick="rejectBilans()">🧹 Retirer les '+bilanIds().length+' ligne(s) de bilan / total</button>':'')+
      '<div class="hint" style="margin-top:6px">Les lignes sont regroupées par fichier : le bouton 🗑 de chaque groupe rejette seulement ce fichier.</div></div>';
   var cur='';
@@ -1458,7 +1532,7 @@ function renderReview(){
       h+='<div class="month" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>'+esc(grp)+' ('+nG+')</span><button class="btn sec" style="width:auto;padding:4px 10px;min-height:0;font-size:13px" data-grp="'+esc(grp)+'" onclick="rejectGroup(this.dataset.grp)">🗑 rejeter</button></div>'; }
     h+='<div class="rv" id="rv-'+esc(f.id)+'"><div class="fl" style="padding:0;border:0"><div><div class="r">'+(f.date&&f.date.indexOf('0000')!==0?frDate(f.date):'<span class="ko">date ?</span>')+
        ' · '+esc(f.kind==='SIM'?(f.simType||'FSTD'):(f.reg||f.type||'?'))+'</div><div class="m">'+rvDetail(f)+'</div></div><div class="d">'+hm(f.total)+'</div></div>'+
-       (si.img?'<div class="stripbox"><canvas class="strip" data-img="'+esc(f.id)+'"></canvas></div><div class="hint">↔ fais glisser la bande pour lire toute la ligne</div>':'')+
+       (si.img?'<div class="stripbox"><canvas class="strip" data-img="'+esc(f.id)+'"></canvas></div><div class="hint">↔ fais glisser la bande · 🔍 touche-la pour zoomer sur la page</div>':'')+
        '<div class="dz">⚠ '+esc(f.doubts||'confiance insuffisante')+(f.conf?' · confiance '+Math.round(f.conf*100)+' %':'')+'</div>'+
        '<div class="acts"><button class="v" onclick="valRev(\''+esc(f.id)+'\')">✓ Valider</button><button onclick="openForm(\''+esc(f.id)+'\',true)">✎ Corriger</button><button class="x" onclick="rejRev(\''+esc(f.id)+'\')">✗</button></div></div>';
   });
@@ -1466,6 +1540,7 @@ function renderReview(){
   var cvs=Array.prototype.slice.call(document.querySelectorAll('canvas[data-img]'));
   var byId={}; list.forEach(function(f){ byId[f.id]=f; });
   var drawOne=function(cv){ if (cv.dataset.done) return; cv.dataset.done='1'; drawStrip(cv, srcInfo(byId[cv.getAttribute('data-img')].src), false); };
+  cvs.forEach(function(cv){ cv.addEventListener('click', function(){ var id=cv.getAttribute('data-img'); openZoom(srcInfo(byId[id].src), id); }); });
   if ('IntersectionObserver' in window){
     var io=new IntersectionObserver(function(es){ es.forEach(function(en){ if (en.isIntersecting){ drawOne(en.target); io.unobserve(en.target); } }); }, {rootMargin:'400px'});
     cvs.forEach(function(c){ io.observe(c); });
