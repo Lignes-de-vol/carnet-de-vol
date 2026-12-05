@@ -216,7 +216,7 @@ var GRID = (function () {
   /* Lignes réglées d'une photo : y(ligne r, x) ≈ y0 + t0·dx + r·p·(1 + f·dx/W) (perspective : lignes en éventail),
      avec un pas qui grandit légèrement vers le bas (k). On cherche p, k, f et la phase qui placent le plus de mots
      au milieu des cases. */
-  function rowModel(ws, y0, yEnd, fixPh, geo) {
+  function rowModel(ws, y0, yEnd, fixPh, geo, pRange) {
     geo = geo || { t0: 0, xc: 0, W: 1 };
     var pts = ws.map(function (w) { return [w.X - geo.xc, w.Y]; }).filter(function (q) { return q[1] > y0 && q[1] < yEnd + 400; });
     if (pts.length < 3) return null;
@@ -224,7 +224,7 @@ var GRID = (function () {
     var U = function (q, p, k, f, ph) { return idx(q[1] - geo.t0 * q[0], y0, p * (1 + f * q[0] / geo.W), k, yEnd) - ph; };
     var score = function (p, k, f, ph) { var s = 0; for (var i = 0; i < pts.length; i++) s += Math.cos(2 * Math.PI * (U(pts[i], p, k, f, ph) - 0.5)); return s / pts.length - 0.02 * Math.abs(k) - 0.02 * Math.abs(ph) - 0.02 * Math.abs(f); };
     var best = null, all = [];
-    for (var p = hs * 1.05; p <= hs * 4.2; p *= 1.006) {
+    for (var p = pRange ? pRange[0] : hs * 1.05; p <= (pRange ? pRange[1] : hs * 4.2); p *= 1.006) {
       for (var k = -0.25; k <= 0.25001; k += 0.05) {
         for (var ph = fixPh != null ? fixPh : -0.45; ph <= (fixPh != null ? fixPh : 0.45) + 1e-6; ph += 0.05) {
           var sc = score(p, k, 0, ph);
@@ -241,7 +241,7 @@ var GRID = (function () {
     /* affinage : éventail (perspective) */
     if (geo.W > 1) {
       var b0 = best;
-      for (var f = -0.4; f <= 0.4001; f += 0.05) for (var pp = b0.p * 0.95; pp <= b0.p * 1.05; pp *= 1.005)
+      for (var f = -0.4; f <= 0.4001; f += 0.05) for (var pp = Math.max(b0.p * 0.95, pRange ? pRange[0] : 0); pp <= Math.min(b0.p * 1.05, pRange ? pRange[1] : 1e9); pp *= 1.005)
         for (var kk = b0.k - 0.1; kk <= b0.k + 0.1001; kk += 0.05) for (var ph2 = fixPh != null ? fixPh : b0.ph - 0.15; ph2 <= (fixPh != null ? fixPh : b0.ph + 0.15) + 1e-6; ph2 += 0.05) {
           var sc2 = score(pp, kk, f, ph2); if (sc2 > best.s + 1e-9) best = { s: sc2, p: pp, k: kk, ph: ph2, f: f };
         }
@@ -379,7 +379,7 @@ var GRID = (function () {
       return loc && loc.fits[p] && loc.fits[p].n >= 2 ? { ws: wsR, best: loc, res: res } : { ws: ws, best: best };
     });
     var BEST = best, WS = ws;
-    function buildPage(p, forcedEnd, fixPh) {
+    function buildPage(p, forcedEnd, fixPh, pRange) {
       var best = view[p].best, ws = view[p].ws;
       var fit = best.fits[p]; if (!fit || fit.n < 2) return null;
       var cols = tpl.cols.map(function (c, i) { return { c: c, i: i, X: colX(fit, c.x), found: !!best.m[i] }; })
@@ -406,6 +406,15 @@ var GRID = (function () {
         var n = nums.length, sx = 0, sy = 0, sxx = 0, sxy = 0;
         nums.forEach(function (w) { var x = w.X - xc; sx += x; sy += w.Y1; sxx += x * x; sxy += x * w.Y1; });
         var dd = n * sxx - sx * sx; if (dd > 1e-6) { t0 = (n * sxy - sx * sy) / dd; y0 = (sy - t0 * sx) / n + 2; if (Math.abs(t0) > 0.2) { t0 = 0; y0 = Math.max.apply(null, nums.map(function (w) { return w.Y1; })); } }
+      }
+      /* sous-titres imprimés encore sous les mots-clés reconnus (« (dd/mm/yy) », « Dual », « Instructor »…) : ils font partie de l'en-tête */
+      if (!nums.length && anc.length) {
+        var hh = median(anc.map(function (w) { return w.h; })) || 10, HDRW = /^(\(|\)|\/|-|DD|MM|YY|AA|JJ|DATE|TYPE|TIME|SESSION|NIGHT|DAY|DUAL|INSTRUCTOR|INSTRUCTEUR|COMMAND|PILOT|PILOTIN|IN|CO|COPILOT|COPILOTE|IFR|NUIT|JOUR|TOTAL|OF|PLACE|LIEU|HEURE|MAKE|MODEL|VARIANT|REGISTRATION|NAME|COMMANDANT|DE|BORD|DOUBLE|COMMANDE|FLIGHT|LANDINGS|REMARKS|SE|ME|APCH|APPROACH)$/;
+        for (var it = 0; it < 4; it++) {
+          var low = ws.filter(function (w) { return w.X >= xL && w.X <= xR && w.c >= 0.8 && w.h <= hh * 1.6 && w.Y0 < y0 + hh * 0.9 && w.Y1 > y0 && HDRW.test(key(w.t).replace(/[^A-Z]/g, '') || w.t); });
+          if (!low.length) break;
+          y0 = Math.max.apply(null, low.map(function (w) { return w.Y1; })) + 1;
+        }
       }
       var yLine = function (w) { return y0 + t0 * (w.X - xc); };
       /* pied de page : « TOTAL … » sous les données */
@@ -443,7 +452,9 @@ var GRID = (function () {
       var hMed = median(wide.map(function (w) { return w.h; })) || 10;
       if (opt.debug) console.log('hMed', hMed);
       var data = wide.filter(function (w) { return !!colAt(w, drift) && !(w.h < hMed * 0.42 && /^\d{1,2}$/.test(w.t) && w.Y < yLine(w) + hMed * 1.5); });
-      var rm = rowModel(data, y0, yEnd, fixPh, { t0: t0, xc: xc, W: W });
+      /* les lignes se calent sur les cases courtes (dates, heures, nombres) : les remarques sur plusieurs lignes brouillent l'interligne */
+      var fitW = data.filter(function (w) { var a = colAt(w, drift); return a && a.o.c.kind !== 'text' && a.o.c.kind !== 'skip'; });
+      var rm = rowModel(fitW.length >= 8 ? fitW : data, y0, yEnd, fixPh, { t0: t0, xc: xc, W: W }, pRange);
       var rows = {};
       if (rm) data.forEach(function (w) {
         var r = rowOf(rm, w); if (r < 0) return;
@@ -479,8 +490,38 @@ var GRID = (function () {
     });
     var pg0 = pages[0], pg1 = pages[1];
     if (pg0 && pg1 && pg0.rm && pg1.rm) {
-      var n0 = Object.keys(pg0.rows).length, n1 = Object.keys(pg1.rows).length;
-      if (n0 >= n1) pages[1] = buildPage(1, pg1.forcedEnd, pg0.rm.ph); else pages[0] = buildPage(0, pg0.forcedEnd, pg1.rm.ph);
+      var n0 = Object.keys(pg0.rows).length, n1 = Object.keys(pg1.rows).length, ref = n0 >= n1 ? 0 : 1, oth = 1 - ref, pgR = pages[ref];
+      /* Les deux pages d'une double page ne sont presque jamais alignées sur la photo (carnet gondolé, prise de biais).
+         Candidats : (A) même phase que la page de référence ; (B) lignes propres à la page, pas d'interligne voisin.
+         On garde celui dont les heures concordent le mieux d'une page à l'autre (DURÉE = JOUR + NUIT, total = fonctions…). */
+      var pr = [pgR.rm.p * 0.88, pgR.rm.p * 1.12];
+      var cands = [buildPage(oth, pages[oth].forcedEnd, pgR.rm.ph), buildPage(oth, pages[oth].forcedEnd, null, pr)].filter(function (c) { return c && c.rm; });
+      var bestA = null;
+      cands.forEach(function (c, ci) {
+        var L = ref === 0 ? pgR : c, Rr = ref === 0 ? c : pgR;
+        for (var sh = -2; sh <= 2; sh++) {
+          var sc = alignScore(tpl, L.rows, Rr.rows, ref === 0 ? sh : -sh) - 0.3 * Math.abs(sh) - 0.2 * ci;
+          if (opt.debug) console.log('  cand', ci, 'sh', sh, sc.toFixed(2));
+          if (!bestA || sc > bestA.s + 1e-9) bestA = { s: sc, c: c, sh: sh };
+        }
+      });
+      /* Si le décalage global n'explique pas tout (page bombée), alignement ligne à ligne sur le candidat (B). */
+      var cB = cands[cands.length - 1];
+      if (bestA && cB && cB.rm) {
+        if (opt.debug) Object.keys(cB.rows).forEach(function (r) { var R0 = cB.rows[r]; console.log('  B', r, Object.keys(R0.cells).map(function (k) { return k + '=' + R0.cells[k].map(function (w) { return w.t + '@' + Math.round(w.Y); }).join(' '); }).join(' | ')); });
+        var al = ref === 0 ? alignRows(tpl, pgR.rows, cB.rows) : null;
+        if (al) {
+          var ok = Object.keys(pgR.rows).reduce(function (a, r) { return a + pairScore(tpl, pgR.rows[r], al.rows[r]); }, 0);
+          if (opt.debug) console.log('  ligne à ligne', ok.toFixed(2));
+          if (ok > bestA.s + 0.9) { cB.rows = al.rows; bestA = { s: ok, c: cB, sh: 0 }; }
+        }
+      }
+      if (bestA) {
+        var cc = bestA.c;
+        if (bestA.sh) { var nr = {}; Object.keys(cc.rows).forEach(function (r) { var k = Number(r) - bestA.sh; if (k >= 0) nr[k] = cc.rows[r]; }); cc.rows = nr; }
+        if (opt.debug) console.log('alignement', JSON.stringify({ cand: cands.indexOf(cc), decalage: bestA.sh, score: bestA.s }));
+        pages[oth] = cc;
+      }
     }
     var keys = {};
     pages.forEach(function (pg) { if (pg) Object.keys(pg.rows).forEach(function (r) { keys[r] = 1; }); });
@@ -599,6 +640,52 @@ var GRID = (function () {
     };
   }
 
+  /* Concordance des heures entre page gauche (rows L) et page droite (rows R) pour un décalage sh (ligne r à gauche ↔ r+sh à droite). */
+  function alignScore(tpl, L, R, sh) {
+    var txt = function (row, k) { return row && row.cells[k] ? row.cells[k].slice().sort(function (a, b) { return a.X - b.X; }).map(function (w) { return w.t; }).join(' ') : ''; };
+    var m = function (row, k) {
+      var t = txt(row, k), tk = t.split(' '), d = dur(t);
+      for (var n = 1; d.charAt(0) === '?' && n <= 3 && n < tk.length; n++) d = dur(tk.slice(-n).join(' '));   /* « 30 1 " 05 » : l'heure est à la fin */
+      var x = /^(\d+):(\d{2})$/.exec(d); return x && (Number(x[1]) || Number(x[2])) ? Number(x[1]) * 60 + Number(x[2]) : null;
+    };
+    var sc = 0;
+    Object.keys(L).forEach(function (r) { sc += pairScore(tpl, L[r], R[Number(r) + sh], m); });
+    return sc;
+  }
+  function pairScore(tpl, a, b, m) {
+    if (!a || !b) return 0;
+    if (!m) { var txt = function (row, k) { return row && row.cells[k] ? row.cells[k].slice().sort(function (x, y) { return x.X - y.X; }).map(function (w) { return w.t; }).join(' ') : ''; };
+      m = function (row, k) { var t = txt(row, k), tk = t.split(' '), d = dur(t); for (var n = 1; d.charAt(0) === '?' && n <= 3 && n < tk.length; n++) d = dur(tk.slice(-n).join(' ')); var x = /^(\d+):(\d{2})$/.exec(d); return x && (Number(x[1]) || Number(x[2])) ? Number(x[1]) * 60 + Number(x[2]) : null; }; }
+    if (tpl.id === 'mil') {
+      var j = m(a, 'dayTime'), n = m(a, 'night'), t = m(b, 'total');
+      if (t == null || (j == null && n == null)) return 0;
+      var jn = (j || 0) + (n || 0);
+      return (jn === t || j === t || n === t) ? 1 : (jn % 60 === t % 60 ? 0.4 : -0.3);
+    }
+    var tt = m(a, 'total'); if (tt == null) return 0;
+    var parts = ['pic', 'copi', 'dual', 'instr', 'night', 'ifr'].map(function (k) { return m(b, k); }).filter(function (v) { return v != null; });
+    if (!parts.length) return 0;
+    return parts.some(function (v) { return v === tt; }) ? 1 : (parts.some(function (v) { return v % 60 === tt % 60; }) ? 0.4 : -0.3);
+  }
+  /* Alignement ligne à ligne (programmation dynamique, ordre conservé) : chaque ligne de la page de droite
+     va avec la ligne de gauche dont les heures concordent ; à défaut, avec celle du même rang. */
+  function alignRows(tpl, L, R) {
+    var li = Object.keys(L).map(Number).sort(function (a, b) { return a - b; }), rj = Object.keys(R).map(Number).sort(function (a, b) { return a - b; });
+    var n = li.length, k = rj.length, D = [], B = [], GAP = -0.08;
+    for (var i = 0; i <= n; i++) { D.push([]); B.push([]); for (var j = 0; j <= k; j++) { D[i].push(-1e9); B[i].push(0); } }
+    D[0][0] = 0;
+    for (i = 0; i <= n; i++) for (j = 0; j <= k; j++) {
+      if (i && j) { var v = D[i - 1][j - 1] + pairScore(tpl, L[li[i - 1]], R[rj[j - 1]]) - 0.22 * Math.abs(li[i - 1] - rj[j - 1]) + 0.05; if (v > D[i][j]) { D[i][j] = v; B[i][j] = 1; } }
+      if (i && D[i - 1][j] + GAP > D[i][j]) { D[i][j] = D[i - 1][j] + GAP; B[i][j] = 2; }
+      if (j && D[i][j - 1] + GAP > D[i][j]) { D[i][j] = D[i][j - 1] + GAP; B[i][j] = 3; }
+    }
+    var map = {}; i = n; j = k;
+    while (i > 0 || j > 0) { var bb = B[i][j]; if (bb === 1) { map[rj[j - 1]] = li[i - 1]; i--; j--; } else if (bb === 2) i--; else j--; }
+    var out = {}, used = {};
+    rj.forEach(function (r) { if (map[r] != null) { out[map[r]] = R[r]; used[map[r]] = 1; } });
+    rj.forEach(function (r) { if (map[r] != null) return; var t = r; if (used[t]) { if (!used[t + 1] && L[t + 1] == null) t = t + 1; else return; } out[t] = R[r]; used[t] = 1; });
+    return { rows: out, score: D[n][k] };
+  }
   function buildRow(tpl, c, ctx, line) {
     var o = { line: line, uncertainFields: [], _pen: 0 }, bad = function (f, pen) { o.uncertainFields.push(f); o._pen += pen || 0.1; };
     var D = function (k, out, maxH) {
@@ -697,11 +784,40 @@ var GRID = (function () {
       D('total', 'totalTime');
       if (o.totalTime === '0:00') { o.totalTime = ''; bad('totalTime', 0.1); }
       if (!o.totalTime) { var alt = [o._mp, o._me, o._se].filter(function (v) { return v && v !== '0:00' && Number(v.split(':')[0]) <= 14; })[0]; if (alt) { o.totalTime = alt; o.uncertainFields.push('totalTime (colonne mono/multi)'); } }
-      delete o._se; delete o._me; delete o._mp;
       if (c.ldgDay) o.landingsDay = int(c.ldgDay);
       if (c.ldgNight) o.landingsNight = int(c.ldgNight);
       D('night', 'nightTime'); D('ifr', 'ifrTime'); D('pic', 'picTime'); D('copi', 'copilotTime'); D('dual', 'dualTime'); D('instr', 'instructorTime');
       D('xc', 'crossCountryTime'); D('simInst', 'simulatedInstrumentTime');
+      /* Recoupements : la DURÉE, les heures de départ/arrivée, la colonne mono/multi et la colonne de fonction disent la même chose.
+         Quand au moins deux lectures indépendantes concordent, elles corrigent la case illisible ou mal lue. */
+      var mE = function (t) { var x = String(t || '').match(/^(\d+):(\d{2})$/); return x ? Number(x[1]) * 60 + Number(x[2]) : null; };
+      var hE = function (v) { return Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0'); };
+      var off1 = function (a, b) { a = hE(a).replace(':', ''); b = hE(b).replace(':', ''); return a.length === b.length && a.split('').filter(function (ch, i) { return ch !== b.charAt(i); }).length <= 1; };
+      var FN = ['picTime', 'copilotTime', 'dualTime', 'instructorTime'], FC = { picTime: 'pic', copilotTime: 'copi', dualTime: 'dual', instructorTime: 'instr' };
+      var votes = [];
+      if (o.depTime && o.arrTime) { var bk = (mE(o.arrTime) - mE(o.depTime) + 1440) % 1440; if (bk > 0 && bk <= 14 * 60) votes.push(bk); }
+      [o._se, o._me, o._mp].forEach(function (v) { if (mE(v)) votes.push(mE(v)); });
+      FN.forEach(function (f) { if (mE(o[f])) votes.push(mE(o[f])); });
+      var readT = o.uncertainFields.some(function (f) { return /^totalTime/.test(f); }) ? null : mE(o.totalTime);
+      if (readT) votes.push(readT);
+      var tally = {}; votes.forEach(function (v) { tally[v] = (tally[v] || 0) + 1; });
+      var mmT = !readT && (fixDigits(c.total || '').match(/(\d{2})\s*$/) || [])[1];   /* DURÉE à moitié lue : ses minutes départagent */
+      if (mmT) Object.keys(tally).forEach(function (v) { if (Number(v) % 60 === Number(mmT)) tally[v] += 1; });
+      var bestV = Object.keys(tally).map(Number).sort(function (a, b) { return tally[b] - tally[a]; })[0];
+      if (bestV && tally[bestV] >= 2 && Object.keys(tally).filter(function (v) { return tally[v] === tally[bestV]; }).length === 1) {
+        if (!mE(o.totalTime) || mE(o.totalTime) === bestV || o.uncertainFields.some(function (f) { return /^totalTime/.test(f); }) || off1(mE(o.totalTime), bestV)) {
+          o.totalTime = hE(bestV); o.uncertainFields = o.uncertainFields.filter(function (f) { return !/^totalTime/.test(f) && f !== 'se' && f !== 'me' && f !== 'mp'; });
+        }
+        var withText = FN.filter(function (f) { return c[FC[f]]; });
+        FN.forEach(function (f) {
+          if (!c[FC[f]]) return;
+          if (!mE(o[f]) && withText.length === 1 || (mE(o[f]) && mE(o[f]) !== bestV && off1(mE(o[f]), bestV))) { o[f] = hE(bestV); }
+          if (mE(o[f]) === bestV) o.uncertainFields = o.uncertainFields.filter(function (u) { return u !== f; });
+        });
+        if (!o.category) o.category = o._mp ? 'MP' : o._me ? 'ME' : (c.se ? 'SE' : c.me ? 'ME' : '');
+        o._boost = (o._boost || 0) + 0.1;
+      }
+      delete o._se; delete o._me; delete o._mp;
       if (c.app) { var am = norm(c.app).match(/^(\d+)\s*(.*)$/); if (am) { o.approaches = am[1]; o.approachType = am[2]; } else o.approachType = norm(c.app); }
       if (c.drops) o.drops = int(c.drops);
       /* séance simulateur : seulement si une durée ou une date se lit vraiment (pas les mots de l'en-tête) */
@@ -764,6 +880,6 @@ var GRID = (function () {
     });
   }
 
-  return { VERSION: '5 déc. C', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
+  return { VERSION: '5 déc. D', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
 })();
 if (typeof module !== 'undefined') module.exports = GRID;
