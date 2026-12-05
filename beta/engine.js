@@ -253,10 +253,19 @@ function summaryText_(o) {
     .map(function (k) { return str_(o[k]); }).join(' | ').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 /* Vrai si la ligne est un bilan : mot « total / report / cumul… », durée impossible pour un seul vol, ou trop d'atterrissages. */
+/* Noms d'avions harmonisés (sinon « M20005 » et « M2000-5 » feraient deux lignes dans les totaux par type) */
+function normType_(t) {
+  var k = str_(t).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (/^(M|MIRAGE)?20005(F|MK2)?$/.test(k)) return 'M2000-5';
+  if (/^(M|MIRAGE)?2000[BCDN]$/.test(k)) return 'M2000' + k.slice(-1);
+  if (/^(AJ|AJET|ALPHA|ALPHAJET)$/.test(k)) return 'ALPHAJET';
+  return str_(t).toUpperCase();
+}
 function isSummaryRow_(o, f) {
   if (SUMMARY_RE.test(summaryText_(o))) return 'mention « total / report / bilan »';
   if (f.kind === 'SIM' ? f.total > 8 * 60 : f.total > 20 * 60) return 'durée trop longue pour un seul vol (' + hm0_(f.total) + ')';
   if ((Number(f.ldgDay) || 0) + (Number(f.ldgNight) || 0) > 25) return 'trop d\'atterrissages pour un seul vol';
+  if (f.kind !== 'SIM' && !str_(f.type) && !str_(f.reg) && f.total >= 180) return 'ni avion ni immatriculation, et ' + hm0_(f.total) + ' : ligne de total';
   return '';
 }
 
@@ -296,7 +305,7 @@ function processExtraction_(ex, ctx) {
       kind: isSim ? 'SIM' : 'FLT', date: dt.date,
       depPlace: str_(rr.depPlace).toUpperCase(), depTime: normClock_(rr.depTime),
       arrPlace: str_(rr.arrPlace).toUpperCase(), arrTime: normClock_(rr.arrTime),
-      type: str_(rr.aircraftType).toUpperCase(), reg: str_(rr.registration).toUpperCase().replace(/\s+/g, ''),
+      type: normType_(rr.aircraftType), reg: str_(rr.registration).toUpperCase().replace(/\s+/g, ''),
       picName: str_(rr.picName).toUpperCase(),
       total: D('totalTime'), night: D('nightTime'), ifr: D('ifrTime'),
       pic: D('picTime'), copi: D('copilotTime'), dual: D('dualTime'), instr: D('instructorTime'),

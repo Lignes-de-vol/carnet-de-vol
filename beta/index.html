@@ -23,7 +23,7 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
-body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+body{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 header{background:var(--leather);color:var(--gold);padding:calc(10px + env(safe-area-inset-top)) 16px 12px;position:sticky;top:0;z-index:5;
   box-shadow:0 2px 0 var(--gold) inset, 0 2px 8px rgba(0,0,0,.25)}
 header .t{font-weight:800;letter-spacing:2px;font-size:15px;display:flex;align-items:center;gap:8px}
@@ -67,9 +67,9 @@ summary{font-weight:700;font-size:14px;padding:6px 0;color:var(--leather2)}
 .hint{font-size:12px;color:var(--mute);margin-top:4px}
 .warn{color:var(--red);font-size:13px;margin-top:6px}
 nav{position:fixed;bottom:0;left:0;right:0;background:var(--leather);display:flex;justify-content:space-around;align-items:center;
-  padding:6px 0 calc(6px + env(safe-area-inset-bottom));z-index:10;box-shadow:0 -2px 0 var(--gold) inset}
+  padding:2px 0 calc(2px + env(safe-area-inset-bottom));min-height:65px;z-index:10;box-shadow:0 -2px 0 var(--gold) inset}
 nav button{background:none;border:0;color:#c9d6e6;font:inherit;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px}
-nav button .i{font-size:21px;line-height:1}
+nav button .i{font-size:42px;line-height:1}
 nav button.on{color:var(--gold)}
 nav .plus{width:58px;height:58px;border-radius:50%;background:var(--gold);color:var(--leather);font-size:34px;font-weight:300;margin-top:-26px;
   box-shadow:0 3px 10px rgba(0,0,0,.35);justify-content:center;border:3px solid var(--leather)}
@@ -108,7 +108,7 @@ header{position:sticky}
 .th button{position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:13px}
 .th.new{border:2px solid var(--gold)}
 
-.nbadge{position:absolute;top:-2px;right:8px;background:var(--red);color:#fff;border-radius:9px;font-size:10px;font-weight:800;padding:1px 5px;min-width:16px}
+.nbadge{position:absolute;top:-4px;right:2px;background:var(--red);color:#fff;border-radius:9px;font-size:10px;font-weight:800;padding:1px 5px;min-width:16px}
 nav button{position:relative}
 .drop{border:2px dashed var(--line);border-radius:14px;padding:22px 12px;text-align:center;background:#fff;color:var(--mute)}
 .drop.over{border-color:var(--gold);background:#fff4e8}
@@ -1058,6 +1058,9 @@ async function readPageFree(img, src){
       nat=await GRID.pdfWords(page, img.canvas.width/page.getViewport({scale:1}).width);
       if (nat.words.length>=40) tries.push(await tryWords('texte du PDF', nat.words, nat.W, nat.H));
     }
+    /* PDF numérique (texte exact) : ni Tesseract ni Cloud Vision ne feraient mieux → on s'arrête là, sans consommer de lecture */
+    if (tries.length) { var t0=tries[0]; if (t0.g.ok || t0.g.recap) return t0.g.ok ? (t0.g.ex.comment+=' · texte du PDF', {ex:t0.g.ex, passes:1, chk:t0.chk}) : {ex:t0.g.ex, passes:1};
+      throw new Error('page non lue : '+(t0.g.why||'rien de lisible')+' [texte du PDF]'); }
     if (!tries.length || tries[0].score<0){
       setStatus('Lecture par l\'outil (texte imprimé)…');
       nat=await GRID.tessWords(img.canvas, function(p){ setStatus('Lecture par l\'outil… '+Math.round(p*100)+' %'); });
@@ -1343,7 +1346,7 @@ function rejectIds(ids, label){
   api('rejectReview', ids).then(function(d){ DATA=d; fillLists(); render(); toast(ids.length+' ligne(s) rejetée(s) ✓'); }).catch(err);
 }
 /* Bilans déjà en attente dans « À vérifier » : mêmes règles que le moteur */
-function bilanIds(){ return (DATA.review||[]).filter(function(f){ return isSummaryRow_(f, f) || /TOTAL DU MOIS|BILAN|TOTAUX/i.test(f.doubts||''); }).map(function(f){ return f.id; }); }
+function bilanIds(){ return (DATA.review||[]).filter(function(f){ return isSummaryRow_(f, f) || /TOTAL DU MOIS|BILAN|TOTAUX/i.test(f.doubts||'') || (f.kind!=='SIM' && !f.type && !f.reg); }).map(function(f){ return f.id; }); }
 function rejectBilans(){ rejectIds(bilanIds(), 'bilans et totaux'); }
 function rejectAll(){ rejectIds((DATA.review||[]).map(function(r){ return r.id; }), ''); }
 function rejectGroup(grp){
