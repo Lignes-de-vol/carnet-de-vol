@@ -213,22 +213,23 @@ var GRID = (function () {
   /* ------------------------------------------------------------------ lignes réglées */
   /* Cherche le pas (hauteur d'une ligne) qui place le plus de mots au milieu des cases, avec une légère dérive
      (perspective : les lignes du bas d'une photo paraissent plus hautes). */
-  function rowModel(ws, y0, yEnd, fixPh) {
-    var ys = ws.map(function (w) { return w.Y; }).filter(function (y) { return y > y0 && y < yEnd; });
-    if (ys.length < 3) return null;
+  /* Lignes réglées d'une photo : y(ligne r, x) ≈ y0 + t0·dx + r·p·(1 + f·dx/W) (perspective : lignes en éventail),
+     avec un pas qui grandit légèrement vers le bas (k). On cherche p, k, f et la phase qui placent le plus de mots
+     au milieu des cases. */
+  function rowModel(ws, y0, yEnd, fixPh, geo) {
+    geo = geo || { t0: 0, xc: 0, W: 1 };
+    var pts = ws.map(function (w) { return [w.X - geo.xc, w.Y]; }).filter(function (q) { return q[1] > y0 && q[1] < yEnd + 400; });
+    if (pts.length < 3) return null;
     var hs = median(ws.map(function (w) { return w.h; })) || 10;
+    var U = function (q, p, k, f, ph) { return idx(q[1] - geo.t0 * q[0], y0, p * (1 + f * q[0] / geo.W), k, yEnd) - ph; };
+    var score = function (p, k, f, ph) { var s = 0; for (var i = 0; i < pts.length; i++) s += Math.cos(2 * Math.PI * (U(pts[i], p, k, f, ph) - 0.5)); return s / pts.length - 0.02 * Math.abs(k) - 0.02 * Math.abs(ph) - 0.02 * Math.abs(f); };
     var best = null, all = [];
     for (var p = hs * 1.05; p <= hs * 4.2; p *= 1.006) {
       for (var k = -0.25; k <= 0.25001; k += 0.05) {
         for (var ph = fixPh != null ? fixPh : -0.45; ph <= (fixPh != null ? fixPh : 0.45) + 1e-6; ph += 0.05) {
-          var s = 0;
-          for (var i = 0; i < ys.length; i++) {
-            var u = idx(ys[i], y0, p, k, yEnd) - ph;
-            s += Math.cos(2 * Math.PI * (u - 0.5));
-          }
-          s = s / ys.length - 0.02 * Math.abs(k) - 0.02 * Math.abs(ph);
-          all.push({ s: s, p: p, k: k, ph: ph });
-          if (!best || s > best.s) best = { s: s, p: p, k: k, ph: ph };
+          var sc = score(p, k, 0, ph);
+          all.push({ s: sc, p: p, k: k, ph: ph, f: 0 });
+          if (!best || sc > best.s) best = { s: sc, p: p, k: k, ph: ph, f: 0 };
         }
       }
     }
@@ -237,14 +238,22 @@ var GRID = (function () {
     all.forEach(function (c) { if (c.s >= top - 0.04 && c.p > pick.p * 1.3) pick = c; });
     if (pick !== best) { var b2 = null; all.forEach(function (c) { if (Math.abs(c.p - pick.p) < pick.p * 0.08 && (!b2 || c.s > b2.s)) b2 = c; }); pick = b2 || pick; }
     best = pick;
-    best.y0 = y0; best.yEnd = yEnd;
+    /* affinage : éventail (perspective) */
+    if (geo.W > 1) {
+      var b0 = best;
+      for (var f = -0.4; f <= 0.4001; f += 0.05) for (var pp = b0.p * 0.95; pp <= b0.p * 1.05; pp *= 1.005)
+        for (var kk = b0.k - 0.1; kk <= b0.k + 0.1001; kk += 0.05) for (var ph2 = fixPh != null ? fixPh : b0.ph - 0.15; ph2 <= (fixPh != null ? fixPh : b0.ph + 0.15) + 1e-6; ph2 += 0.05) {
+          var sc2 = score(pp, kk, f, ph2); if (sc2 > best.s + 1e-9) best = { s: sc2, p: pp, k: kk, ph: ph2, f: f };
+        }
+    }
+    best.y0 = y0; best.yEnd = yEnd; best.geo = geo;
     return best;
   }
   function idx(y, y0, p, k, yEnd) {
     var L = Math.max(1, yEnd - y0), kk = k / L, d = y - y0;
-    return Math.abs(kk) < 1e-9 ? d / p : Math.log(1 + kk * d) / (kk * p);
+    return Math.abs(kk) < 1e-9 ? d / p : Math.log(Math.max(1e-6, 1 + kk * d)) / (kk * p);
   }
-  function rowOf(rm, y) { return Math.floor(idx(y, rm.y0, rm.p, rm.k, rm.yEnd) - rm.ph); }
+  function rowOf(rm, w) { var g = rm.geo, dx = w.X - g.xc; return Math.floor(idx(w.Y - g.t0 * dx, rm.y0, rm.p * (1 + rm.f * dx / g.W), rm.k, rm.yEnd) - rm.ph); }
 
   /* ------------------------------------------------------------------ lecture des cases */
   var SUP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
@@ -387,31 +396,62 @@ var GRID = (function () {
       var xL = cols[0].L, xR = last.R;
       var hb = best.band.bot;
       /* bas de l'en-tête sur CETTE page : les numéros de colonnes / sous-titres les plus bas */
-      var anc = []; tpl.cols.forEach(function (c, i) { if (c.p === p && best.m[i]) anc.push(best.m[i].w); });
+      var anc = [], nums = []; tpl.cols.forEach(function (c, i) { if (c.p === p && best.m[i]) { anc.push(best.m[i].w); if (best.m[i].kws.some(function (k) { return k.charAt(0) === '#'; })) nums.push(best.m[i].w); } });
       var y0 = anc.length ? Math.max.apply(null, anc.map(function (w) { return w.Y1; })) : hb;
+      /* carnet militaire : la ligne des numéros de colonnes donne le bas de l'en-tête ET son inclinaison */
+      var xc = (xL + xR) / 2, t0 = 0;
+      if (nums.length >= 3) {
+        var n = nums.length, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        nums.forEach(function (w) { var x = w.X - xc; sx += x; sy += w.Y1; sxx += x * x; sxy += x * w.Y1; });
+        var dd = n * sxx - sx * sx; if (dd > 1e-6) { t0 = (n * sxy - sx * sy) / dd; y0 = (sy - t0 * sx) / n + 2; if (Math.abs(t0) > 0.2) { t0 = 0; y0 = Math.max.apply(null, nums.map(function (w) { return w.Y1; })); } }
+      }
+      var yLine = function (w) { return y0 + t0 * (w.X - xc); };
       /* pied de page : « TOTAL … » sous les données */
-      var foot = ws.filter(function (w) { return w.Y > y0 && w.X >= xL && w.X <= xR && /^(TOTAL|TOTAUX|REPORT|CARNET|PAGE|BILAN)$/.test(key(w.t)) && w.X < cols[Math.min(cols.length - 1, 3)].R + gap * 6; })
+      var foot = ws.filter(function (w) { return w.Y > yLine(w) && w.X >= xL && w.X <= xR && /^(TOTAL|TOTAUX|REPORT|CARNET|PAGE|BILAN)$/.test(key(w.t)) && w.X < cols[Math.min(cols.length - 1, 3)].R + gap * 6; })
         .sort(function (a, b) { return a.Y - b.Y; })[0];
       if (foot && (!FOOT || foot.Y0 < FOOT)) FOOT = foot.Y0;
       var yEnd = forcedEnd || (foot ? foot.Y0 - 2 : H);
       pgFoot[p] = !!foot;
-      var data = ws.filter(function (w) { return w.X >= xL && w.X <= xR && w.Y > y0 + 1 && w.Y < yEnd; });
-      var rm = rowModel(data, y0, yEnd, fixPh);
+      /* dérive des colonnes vers le bas de la page (perspective, page bombée) : x = X + (b0 + b1·(X − xc))·(y − y0) */
+      var wide = ws.filter(function (w) { return w.X >= xL - gap && w.X <= xR + gap && w.Y > yLine(w) + 1 && w.Y < yEnd; });
+      var shiftAt = function (X, y, d) { return (d.b0 + d.b1 * (X - xc)) * (y - y0); };
+      var colAt = function (w, d) {
+        var Xs = cols.map(function (o) { return o.X + shiftAt(o.X, w.Y, d); });
+        for (var j = 0; j < cols.length; j++) {
+          var L = j ? (Xs[j - 1] + Xs[j]) / 2 : Xs[0] - (cols[0].X - cols[0].L), R = j < cols.length - 1 ? (Xs[j] + Xs[j + 1]) / 2 : Xs[j] + (cols[j].R - cols[j].X);
+          if (w.X >= L && w.X < R) return { o: cols[j], c: Xs[j], hw: Math.max(8, (R - L) / 2) };
+        }
+        return null;
+      };
+      var drift = { b0: 0, b1: 0 };
+      if (!opt.noSkew && wide.length >= 12) {
+        var dsc = function (d) { var s = 0; wide.forEach(function (w) { var a = colAt(w, d); if (a) { var q = (w.X - a.c) / a.hw; s += Math.max(0, 1 - q * q); } }); return s / wide.length - Math.abs(d.b0) * 0.3; };
+        var bestD = { d: drift, s: dsc(drift) };
+        for (var b0 = -0.15; b0 <= 0.1501; b0 += 0.01) for (var b1 = -0.00025; b1 <= 0.000251; b1 += 0.00005) {
+          var dd2 = { b0: b0, b1: b1 }, sc3 = dsc(dd2); if (sc3 > bestD.s + 0.005) bestD = { d: dd2, s: sc3 };
+        }
+        drift = bestD.d;
+      }
+      var hMed = median(wide.map(function (w) { return w.h; })) || 10;
+      var data = wide.filter(function (w) { return !!colAt(w, drift) && !(w.h < hMed * 0.42 && /^\d{1,2}$/.test(w.t)); });
+      var rm = rowModel(data, y0, yEnd, fixPh, { t0: t0, xc: xc, W: W });
       var rows = {};
       if (rm) data.forEach(function (w) {
-        var r = rowOf(rm, w.Y); if (r < 0) return;
-        var col = null; for (var j = 0; j < cols.length; j++) if (w.X >= cols[j].L && w.X < cols[j].R) { col = cols[j]; break; }
+        var r = rowOf(rm, w); if (r < 0) return;
+        var a = colAt(w, drift), col = a && a.o;
         if (!col) return;
         (rows[r] = rows[r] || { cells: {}, ws: [] }).ws.push(w);
         (rows[r].cells[col.c.k] = rows[r].cells[col.c.k] || []).push(w);
       });
       /* totaux imprimés en bas de page (EASA : « TOTAL DE LA PAGE / TOTAL THIS PAGE ») */
       var printed = {};
-      if (foot) {
-        var fws = ws.filter(function (w) { return w.Y > foot.Y0 - foot.h && w.Y < foot.Y1 + foot.h * 1.2 && w.X >= xL && w.X <= xR; });
-        cols.forEach(function (o) { if (o.c.k === 'total') { var t = fws.filter(function (w) { return w.X >= o.L && w.X < o.R; }).sort(function (a, b) { return a.X - b.X; }).map(function (w) { return w.t; }).join(' '); var d = dur(t, 99999); if (d && d.charAt(0) !== '?') printed.pageTotalTime = d; } });
+      var fref = forcedEnd ? { Y0: forcedEnd + 2, Y1: forcedEnd + 2 + hMed, h: hMed } : foot;
+      if (fref) {
+        var fws = ws.filter(function (w) { return w.Y > fref.Y0 - fref.h && w.Y < fref.Y1 + fref.h * 1.2 && w.X >= xL - gap && w.X <= xR; })
+          .map(function (w) { var o2 = Object.create(w); o2.X = w.X - shiftAt(w.X, w.Y, drift); return o2; });
+        cols.forEach(function (o) { if (o.c.k === 'total' || (o.c.k === 'dayTime' && !printed.pageTotalTime)) { var t = fws.filter(function (w) { return w.X >= o.L && w.X < o.R; }).sort(function (a, b) { return a.X - b.X; }).map(function (w) { return w.t; }).join(' '); var d = dur(t, 99999); if (d && d.charAt(0) !== '?') printed.pageTotalTime = d; } });
       }
-      if (opt.debug) console.log('page', p, 'y0', Math.round(y0), 'yEnd', Math.round(yEnd), 'rm', rm && {p: rm.p.toFixed(1), k: rm.k.toFixed(2), ph: rm.ph.toFixed(2), s: rm.s.toFixed(2)}, 'cols', cols.map(function (o) { return o.c.k + ':' + Math.round(o.L) + '-' + Math.round(o.R); }).join(' '));
+      if (opt.debug) console.log('page', p, 'y0', Math.round(y0), 't0', t0.toFixed(3), 'drift', JSON.stringify(drift), 'yEnd', Math.round(yEnd), 'rm', rm && {p: rm.p.toFixed(1), k: rm.k.toFixed(2), f: rm.f.toFixed(2), ph: rm.ph.toFixed(2), s: rm.s.toFixed(2)}, 'cols', cols.map(function (o) { return o.c.k + ':' + Math.round(o.L) + '-' + Math.round(o.R); }).join(' '));
       return { p: p, forcedEnd: forcedEnd, cols: cols, rows: rows, rm: rm, y0: y0, yEnd: yEnd, printed: printed, xL: xL, xR: xR };
     }
     var pages = [0, 1].map(function (p) { return buildPage(p, 0); });
@@ -444,7 +484,8 @@ var GRID = (function () {
       var cs = allw.map(function (w) { return w.c; });
       /* confiance de la ligne : lecture des mots (Vision donne ~0,6-0,9 sur du manuscrit) + structure ; les contrôles du moteur font le reste */
       var mc = cs.reduce(function (a, b) { return a + b; }, 0) / cs.length;
-      o.confidence = Math.round(Math.max(0.05, Math.min(1, 0.45 + 0.55 * mc - (o._pen || 0))) * 100) / 100;
+      o.confidence = Math.round(Math.max(0.05, Math.min(1, 0.45 + 0.55 * mc - (o._pen || 0) + (o._boost || 0))) * 100) / 100;
+      delete o._boost;
       delete o._pen;
       var bx = [Math.min.apply(null, allw.map(function (w) { return w.y0; })), Math.min.apply(null, allw.map(function (w) { return w.x0; })),
         Math.max.apply(null, allw.map(function (w) { return w.y1; })), Math.max.apply(null, allw.map(function (w) { return w.x1; }))];
@@ -452,6 +493,22 @@ var GRID = (function () {
       rowsOut.push(o);
     });
     while (rowsOut.length && !rowsOut[0].date && !rowsOut[0].totalTime) rowsOut.shift();
+    if (tpl.id === 'mil' && rowsOut.length) {
+      var KNOWN = /^(ALPHAJET|TB30|M2000|M2000-5|M2000[BCDN]|RAFALE|EPSILON|XINGU|TBM|CAP\d+|PC21|GROB|A400M|C160|C130|CL415|DASH 8)$/;
+      var cnt = {}; rowsOut.forEach(function (r) { if (r.aircraftType) cnt[r.aircraftType] = (cnt[r.aircraftType] || 0) + 1; });
+      var maj = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0];
+      if (maj && (KNOWN.test(maj) || cnt[maj] >= 3) && cnt[maj] >= rowsOut.length * 0.4)
+        rowsOut.forEach(function (r) { if (r.aircraftType !== maj && !(KNOWN.test(r.aircraftType) && cnt[r.aircraftType] >= 2)) { r.aircraftType = maj; } });
+      /* date illisible : même jour que ses voisines si elles sont identiques, sinon celle d'avant (à vérifier) */
+      rowsOut.forEach(function (r, i) {
+        if (r.date) return;
+        var pv = null, nx = null, j;
+        for (j = i - 1; j >= 0; j--) if (rowsOut[j].date && rowsOut[j].uncertainFields.indexOf('date (déduite)') < 0) { pv = rowsOut[j].date; break; }
+        for (j = i + 1; j < rowsOut.length; j++) if (rowsOut[j].date) { nx = rowsOut[j].date; break; }
+        if (pv && (pv === nx || !nx)) { r.date = pv; r.yearSource = 'page'; r.uncertainFields = r.uncertainFields.filter(function (f) { return f !== 'date'; }); r.uncertainFields.push('date (déduite)'); r.confidence = Math.max(0.05, (r.confidence || 0.7) - (nx ? 0.05 : 0.25)); }
+        else if (pv) { r.date = pv; r.yearSource = 'page'; r.uncertainFields.push('date (déduite)'); }
+      });
+    }
     rowsOut.forEach(function (r, i) { r.line = i + 1; });
     var printed = {}; pages.forEach(function (pg) { if (pg && pg.printed.pageTotalTime) printed = pg.printed; });
     if (!rowsOut.length && ws.some(function (w) { return /^(BILAN|TOTAL|TOTAUX|REPORT)$/.test(key(w.t)); }))
@@ -482,8 +539,17 @@ var GRID = (function () {
     o.date = d.date; o.dateRaw = String(c.date || ''); o.yearSource = d.ys;
     if (!o.date) bad('date', 0.3);
     if (tpl.id === 'mil') {
-      o.functionRaw = c.fn || '';
-      o.picName = norm(c.picName || '');
+      /* fonction + grade souvent collés par la lecture (« PASP », « PCHE », « Pax CHE ») : on les sépare */
+      var fp = norm((c.fn || '') + ' ' + (c.picName || '')).replace(/\s+/g, ' ').trim().replace(/^[A-OQ-WYZ]\s+(?=P|EP)/, '');
+      var GR = '(ASP|SLT|S/LT|LTT|LT|CNE|CHE|CLE|CNF|ONE|CE|COLE|CDT|CMDT|LCL|COL|GAL|ADJ|ADC|SGT|SCH|MAJ|EO|ELO|CCH|MDL)';
+      var fm = fp.match(new RegExp('^(PAX|BAX|PAK|EP|IP|P|CDB|MON|X)\\s*' + GR + '\\b\\s*(.*)$'));
+      if (fm) { o.functionRaw = fm[1]; o.picName = (fm[2] + ' ' + fm[3]).trim(); }
+      else {
+        var f2 = fp.match(/^(PAX|BAX|PAK|EP|IP|P|CDB|MON|X)\b\s*(.*)$/);
+        if (f2) { o.functionRaw = f2[1]; o.picName = f2[2]; } else { o.functionRaw = c.fn || ''; o.picName = norm(c.picName || ''); }
+      }
+      o.functionRaw = ({ BAX: 'PAX', PAK: 'PAX', X: 'PAX' })[o.functionRaw] || o.functionRaw;
+      o.picName = o.picName.replace(/^(CHE|CLE|CNF|ONE|CE|COLE)\b/, 'CNE').replace(/^T\b/, 'LTT').replace(/^\.\s*/, '');
       var tr = typeReg(c.typeReg || ''); o.aircraftType = tr.type; o.registration = tr.reg;
       if (c.dayTime && dur(c.dayTime).charAt(0) === '?') {
         var mj = norm(c.dayTime).match(/^\s*(\d{1,4}(?:[\s\-][A-Z]{1,3})?)\s+(\d.*)$/);
@@ -492,14 +558,28 @@ var GRID = (function () {
       var ad = norm((c.coef || '') + ' ' + (c.obs || '')).match(/\b([A-Z]{4})\s*\/\s*([A-Z]{4})\b/);
       if (ad) { o.depPlace = ad[1]; o.arrPlace = ad[2]; c.obs = norm(c.obs || '').replace(/\b[A-Z]{4}\s*\/\s*[A-Z]{4}\b/, '').replace(/^\s*\/\s*[A-Z]{4}\b/, '').replace(/\b[A-Z]{4}\s*\/\s*$/, '').replace(/^[\s\/]+|[\s\/]+$/g, '').trim(); if (!c.obs) delete c.obs; }
       D('dayTime', 'dayTime'); D('simInst', 'simulatedInstrumentTime'); D('actInst', 'actualInstrumentTime'); D('night', 'nightTime'); D('total', 'totalTime');
+      var minOnly = function (k) { return c[k] && /^\s*[:'"]?\s*\d{2}\s*$/.test(fixDigits(c[k])); };
       if (o.actualInstrumentTime) o.ifrTime = o.actualInstrumentTime;
       if (c.ldg) { o.landingsDay = int(c.ldg); if (!o.landingsDay) bad('landingsDay', 0.05); }
       var rem = [];
-      if (c.amv && int(c.amv) && int(c.amv) !== '0') rem.push('AMV ' + int(c.amv));
+      if (c.amv && int(c.amv) && int(c.amv) !== '0' && Number(int(c.amv)) <= 9) rem.push('AMV ' + int(c.amv));
       if (c.nature) rem.push(c.nature);
       if (c.obs) rem.push(c.obs);
       o.remarks = rem.join(' · ');
-      if (!o.totalTime && (o.dayTime || o.nightTime)) { o.totalTime = addHm(o.dayTime, o.nightTime); o.uncertainFields.push('totalTime (jour + nuit)'); }
+      var jn = (o.dayTime || o.nightTime) ? addHm(o.dayTime, o.nightTime) : '';
+      if (jn) {
+        if (!o.totalTime) { o.totalTime = jn; }
+        else if (o.totalTime === jn && !minOnly('total') && !minOnly('dayTime')) o._boost = 0.1;   /* deux lectures indépendantes concordent */
+        else if (o.totalTime !== jn) {
+          var mm = function (t) { return String(t).split(':')[1]; };
+          if (mm(o.totalTime) === mm(jn)) o.totalTime = jn;                                    /* heure perdue sur la page droite */
+          else if (minOnly('total') && !minOnly('dayTime')) { o.totalTime = jn.split(':')[0] + ':' + mm(o.totalTime); o.uncertainFields.push('totalTime (heures de JOUR, minutes de DURÉE)'); o._pen += 0.1; }
+          else { o.uncertainFields.push('totalTime (' + o.totalTime + ' lu ≠ jour + nuit ' + jn + ')'); o._pen += 0.15; o.totalTime = jn; }
+        }
+      }
+      if (o.totalTime && !o.landingsDay && !o.landingsNight && !c.ldg) { o.landingsDay = '1'; }
+      if (minOnly('dayTime') && (!c.total || minOnly('total'))) { o.uncertainFields.push('totalTime (chiffre des heures illisible)'); o._pen += 0.2; }
+      if (o.remarks) o.remarks = o.remarks.replace(/^AMV (\d{2,})( · )?/, '');
       if (!o.date && !o.aircraftType && !o.totalTime) return null;
     } else {
       o.depPlace = icao(c.depPlace); o.arrPlace = icao(c.arrPlace);
