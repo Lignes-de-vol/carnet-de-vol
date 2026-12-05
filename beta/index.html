@@ -317,6 +317,32 @@ function byType(){
   DATA.flights.forEach(function(f){ if(f.kind==='SIM') return; var k=normType_(f.type); t[k]=add(t[k]||zero(), fCols(f)); });
   return t;
 }
+/* ---------- Missions opérationnelles, avions CS-25, flotte ---------- */
+var MISSIONS=[['','Aucune'],['FEU','🔥 Feu'],['GUERRE','⚔️ Guerre / OPEX'],['SAR','🛟 SAR'],['EVASAN','🚑 Évasan']];
+function missionLabel(m){ for (var i=0;i<MISSIONS.length;i++) if (MISSIONS[i][0]===m) return MISSIONS[i][1]; return m; }
+/* Avions certifiés CS-25 / JAR 25 / FAR 25 (grands avions de transport) : seuls les types sans ambiguïté sont reconnus d'office.
+   Pour tout autre type (Canadair, Tracker, militaires…), c'est le pilote qui coche : l'appli ne décide pas à sa place. */
+var CS25_RX=/^(A2[0-9]{2}|A3[0-9]{2}(NEO|CEO)?|B7[0-9]7|B7[0-9]{2}(MAX)?|ATR(42|72)|DHC8|DASH8|Q400|CRJ[0-9]*|E1[4-9][05]|ERJ1[34]5|EMB1[24]0|F(OKKER)?(28|50|70|100)|BAE146|AVRORJ|SAAB(340|2000)|SF340|DO328|FALCON(50|900|2000|7X|8X|6X)|F(2000|900|7X|8X)|CL(600|601|604|605|650)|CHALLENGER|GLOBAL|GLEX|GLF[456]|G(450|500|550|600|650|700))/;
+function typeKey(t){ return String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+function cs25Map(){ return (DATA.settings&&DATA.settings.cs25)||{}; }
+function isCS25(t){ var k=typeKey(normType_(t)), o=cs25Map(); if (Object.prototype.hasOwnProperty.call(o,k)) return !!o[k]; return CS25_RX.test(k); }
+function numKey(s){ return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+/* Flotte : numéro d'avion (P45, 129…) → immatriculation, type, catégorie. Apprise à chaque vol enregistré, modifiable dans Totaux par type. */
+function fleet(){
+  var L=((DATA.settings&&DATA.settings.fleet)||[]).slice(), seen={};
+  L.forEach(function(x){ seen[numKey(x.num)]=1; });
+  DATA.flights.slice().sort(function(a,b){ return (b.date||'')<(a.date||'')?-1:1; }).forEach(function(f){
+    var k=numKey(f.acNum); if (!k || seen[k] || !f.reg) return; seen[k]=1; L.push({num:f.acNum, reg:f.reg, type:f.type||'', cat:f.cat||'', auto:1});
+  });
+  return L;
+}
+function fleetFind(v){
+  var k=numKey(v); if (!k) return null; var L=fleet();
+  var hit=L.filter(function(x){ return numKey(x.num)===k; }); if (hit.length) return hit[0];
+  var d=k.replace(/^[A-Z]+/,''); if (!/^\d+$/.test(d)) return null;
+  hit=L.filter(function(x){ return numKey(x.num).replace(/^[A-Z]+/,'')===d; });
+  return hit.length===1 ? hit[0] : null;
+}
 function since(days){
   var d=new Date(); d.setDate(d.getDate()-days);
   var lim=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -326,8 +352,8 @@ function catForType(t){
   t=String(t||'').toUpperCase(); if(!t) return null;
   var s=sorted(true); for (var i=0;i<s.length;i++) if (s[i].kind!=='SIM' && String(s[i].type).toUpperCase()===t) return s[i].cat;
   for (var j=0;j<DATA.reports.length;j++) if (String(DATA.reports[j].type).toUpperCase()===t) return DATA.reports[j].cat;
-  if (/^(DA42|DA62|PA34|PA44|C340|BE58|P68|TB30\-ME|AJET)/.test(t)) return 'ME';
-  if (/^(A3\d\d|B7\d7|E1\d\d|ATR|CRJ|A2\d\d)/.test(t)) return 'MP';
+  if (/^(DA42|DA62|PA34|PA44|C340|BE58|P68|TB30\-ME|AJET|ALPHAJET|TRACKER|S2F)/.test(t)) return 'ME';
+  if (/^(A3\d\d|B7\d7|E1\d\d|ATR|CRJ|A2\d\d|CL[\s\-]?[24]15|CANADAIR|DASH|DHC[\s\-]?8|Q400|C160|C130|A400)/.test(t)) return 'MP';
   return null;
 }
 var FN = {PIC:'CdB', COP:'Copilote', DUAL:'Double cde', INSTR:'Instructeur', PAX:'Passager'};
@@ -412,7 +438,7 @@ var YEAR='';
 var LOGMODE='list', LTYPE='', LSORT={k:'date', d:-1}, LMAX=400;
 function logFilter(){
   var list=sorted(true), q=FILTER.toLowerCase();
-  if (q) list=list.filter(function(f){ return [f.date,frDate(f.date),f.type,f.reg,f.depPlace,f.arrPlace,f.picName,f.remarks,f.simType].join(' ').toLowerCase().indexOf(q)>=0; });
+  if (q) list=list.filter(function(f){ return [f.date,frDate(f.date),f.type,f.reg,f.acNum,f.depPlace,f.arrPlace,f.picName,f.remarks,f.simType,f.mission?'mission '+f.mission+' '+missionLabel(f.mission):''].join(' ').toLowerCase().indexOf(q)>=0; });
   if (YEAR) list=list.filter(function(f){ return (f.date||'').slice(0,4)===YEAR; });
   if (LTYPE) list=list.filter(function(f){ return (f.kind==='SIM'?'FSTD':normType_(f.type))===LTYPE; });
   return list;
@@ -473,7 +499,7 @@ function renderLog(){
     var sim=f.kind==='SIM';
     h+='<div class="fl" onclick="openForm(\''+esc(f.id)+'\')"><div><div class="r">'+
        (sim ? '🖥 '+esc(f.simType||'Simulateur') : esc(f.depPlace||'—')+' → '+esc(f.arrPlace||'—'))+
-       '<span class="badge'+(sim?'':' g')+'">'+(sim?'FSTD':esc(FN[fnOf(f)]))+'</span>'+(f.src?'<span class="badge" title="importé d\'une archive">📷</span>':'')+'</div>'+
+       '<span class="badge'+(sim?'':' g')+'">'+(sim?'FSTD':esc(FN[fnOf(f)]))+'</span>'+(f.mission?'<span class="badge" title="mission opérationnelle">'+missionLabel(f.mission)+'</span>':'')+(f.src?'<span class="badge" title="importé d\'une archive">📷</span>':'')+'</div>'+
        '<div class="m">'+frDate(f.date)+(sim?'':' · '+esc(f.type)+' '+esc(f.reg)+(f.depTime?' · '+esc(f.depTime)+'–'+esc(f.arrTime):''))+
        (f.night?' · 🌙 '+hm(f.night):'')+(ifrOf(f)?' · IFR '+hm(ifrOf(f)):'')+(f.drops?' · 💧 '+f.drops+' largage'+(f.drops>1?'s':''):'')+(f.ldgDay||f.ldgNight?' · '+(f.ldgDay+f.ldgNight)+' att.':'')+'</div></div>'+
        '<div class="d">'+hm(f.total)+'</div></div>';
@@ -498,9 +524,11 @@ function bilanFlights(){
   });
 }
 function renderBilan(){
-  var fl=bilanFlights(), withRep=BP==='all', T=zero(), byT={}, sims=0, nF=0;
-  fl.forEach(function(f){ var c=fCols(f); T=add(T,c); if(f.kind==='SIM'){ sims+=Number(f.total)||0; return; } nF++; var k=normType_(f.type)||'?'; byT[k]=add(byT[k]||zero(), c); });
-  if (withRep) DATA.reports.forEach(function(r){ var c=rCols(r); T=add(T,c); var k=normType_(r.type); byT[k]=add(byT[k]||zero(), c); });
+  var fl=bilanFlights(), withRep=BP==='all', T=zero(), byT={}, sims=0, nF=0, cs=0, mis={};
+  fl.forEach(function(f){ var c=fCols(f); T=add(T,c); if(f.kind==='SIM'){ sims+=Number(f.total)||0; return; } nF++; var k=normType_(f.type)||'?'; byT[k]=add(byT[k]||zero(), c);
+    if (isCS25(f.type)) cs+=Number(f.total)||0;
+    if (f.mission){ var M=mis[f.mission]=mis[f.mission]||{n:0,t:0,d:0,night:0}; M.n++; M.t+=Number(f.total)||0; M.d+=Number(f.drops)||0; M.night+=Number(f.night)||0; } });
+  if (withRep) DATA.reports.forEach(function(r){ var c=rCols(r); T=add(T,c); var k=normType_(r.type); byT[k]=add(byT[k]||zero(), c); if (isCS25(r.type)) cs+=Number(r.total)||0; });
   var years={}; DATA.flights.forEach(function(f){ if(f.date && f.kind!=='SIM'){ var y=f.date.slice(0,4); years[y]=(years[y]||0)+(Number(f.total)||0); } });
   var ys=Object.keys(years).sort();
   var chip=function(v,l){ return '<button class="'+(BP===v?'on':'')+'" onclick="BP=\''+v+'\';renderBilan()">'+l+'</button>'; };
@@ -511,7 +539,12 @@ function renderBilan(){
   h+='<div class="kpis">'+K(hm(T.total),'Heures de vol'+(withRep?' (reports inclus)':''),'main')+K(hm(day),'☀️ Jour')+K(hm(T.night),'🌙 Nuit')+K(hm(T.ifr),'IFR')+
      K(hm(T.actInst),'VSV nuages (IMC)')+K(hm(T.simInst),'VSV capote')+K(String(T.ldgDay),'Atterrissages jour')+K(String(T.ldgNight),'Atterrissages nuit')+
      K(hm(T.pic),'Commandant de bord')+K(hm(T.copi),'Copilote')+K(hm(T.dual),'Double commande')+K(hm(T.instr),'Instructeur')+
-     K(hm(T.se),'Monomoteur')+K(hm(T.me),'Multimoteur')+K(hm(T.mp),'Multi-pilote')+K(hm(T.fstd),'🖥 Simulateur')+(secu()?K(String(T.drops||0),'💧 Largages'):'')+K(String(nF),'Vols enregistrés')+'</div>';
+     K(hm(T.se),'Monomoteur')+K(hm(T.me),'Multimoteur')+K(hm(T.mp),'Multi-pilote')+K(hm(cs),'Avions CS-25 / JAR 25')+K(hm(T.fstd),'🖥 Simulateur')+(secu()?K(String(T.drops||0),'💧 Largages'):'')+K(String(nF),'Vols enregistrés')+'</div>';
+  var mk=Object.keys(mis);
+  if (mk.length) h+='<div class="card" style="margin-top:12px"><h3>Missions opérationnelles</h3><table class="t"><tr><th style="text-align:left">Mission</th><th>Vols</th><th>Heures</th><th>dont nuit</th>'+(secu()?'<th>Largages</th>':'')+'</tr>'+
+    MISSIONS.filter(function(m){ return mis[m[0]]; }).map(function(m){ var M=mis[m[0]]; return '<tr><td style="text-align:left"><b>'+m[1]+'</b></td><td>'+M.n+'</td><td><b>'+hm(M.t)+'</b></td><td>'+hmb(M.night)+'</td>'+(secu()?'<td>'+M.d+'</td>':'')+'</tr>'; }).join('')+
+    '</table><button class="btn sec" style="margin-top:8px" onclick="LTYPE=\'\';YEAR=\'\';FILTER=\'mission\';LOGMODE=\'list\';show(\'log\')">📖 Voir ces vols</button></div>';
+  h+='<div class="hint" style="margin:6px 2px 0">Avions CS-25 / JAR 25 : reconnus d\'office pour les avions de ligne ; pour les autres (Canadair, militaires…), coche-les dans ⚙ › Totaux par type.</div>';
   /* par type : barres empilées CdB / copi / double / instructeur */
   var types=Object.keys(byT).filter(function(k){ return byT[k].total>0; }).sort(function(a,b){ return byT[b].total-byT[a].total; });
   var mx=types.length?byT[types[0]].total:1;
@@ -542,16 +575,41 @@ function renderBilan(){
 /* =========================================================== Types */
 function renderTypes(){
   var t=byType(), g=totals().grand;
-  var h='<div class="card"><h3>Totaux par type (reports inclus)</h3><table class="t"><tr><th>Type</th><th>Total</th><th>CdB</th><th>Instr.</th><th>Nuit</th><th>IFR</th><th>Att.</th></tr>';
+  var cs=0; Object.keys(t).forEach(function(k){ if (isCS25(k)) cs+=t[k].total; });
+  var h='<div class="card"><h3>Totaux par type (reports inclus)</h3><div style="overflow-x:auto"><table class="t"><tr><th>Type</th><th>Total</th><th>CdB</th><th>Instr.</th><th>Nuit</th><th>IFR</th><th>Att.</th><th title="Avion certifié CS-25 / JAR 25 / FAR 25">CS-25</th></tr>';
   Object.keys(t).sort(function(a,b){ return t[b].total-t[a].total; }).forEach(function(k){
-    var c=t[k]; h+='<tr><td><b>'+esc(k)+'</b></td><td><b>'+hm(c.total)+'</b></td><td>'+hmb(c.pic)+'</td><td>'+hmb(c.instr)+'</td><td>'+hmb(c.night)+'</td><td>'+hmb(c.ifr)+'</td><td>'+(c.ldgDay+c.ldgNight)+'</td></tr>';
+    var c=t[k]; h+='<tr><td><b>'+esc(k)+'</b></td><td><b>'+hm(c.total)+'</b></td><td>'+hmb(c.pic)+'</td><td>'+hmb(c.instr)+'</td><td>'+hmb(c.night)+'</td><td>'+hmb(c.ifr)+'</td><td>'+(c.ldgDay+c.ldgNight)+'</td>'+
+       '<td><input type="checkbox" data-cs25="'+esc(k)+'"'+(isCS25(k)?' checked':'')+' style="width:22px;height:22px"></td></tr>';
   });
-  h+='<tr><td><b>TOTAL</b></td><td><b>'+hm(g.total)+'</b></td><td><b>'+hm(g.pic)+'</b></td><td><b>'+hm(g.instr)+'</b></td><td><b>'+hm(g.night)+'</b></td><td><b>'+hm(g.ifr)+'</b></td><td><b>'+(g.ldgDay+g.ldgNight)+'</b></td></tr></table></div>';
+  h+='<tr><td><b>TOTAL</b></td><td><b>'+hm(g.total)+'</b></td><td><b>'+hm(g.pic)+'</b></td><td><b>'+hm(g.instr)+'</b></td><td><b>'+hm(g.night)+'</b></td><td><b>'+hm(g.ifr)+'</b></td><td><b>'+(g.ldgDay+g.ldgNight)+'</b></td><td></td></tr></table></div>'+
+     '<div class="hint" style="margin-top:6px"><b>Heures CS-25 / JAR 25 : '+hm(cs)+'</b>. Coche les types certifiés CS-25 (grands avions de transport). Les avions de ligne courants sont cochés d\'office ; pour les autres (Canadair, Tracker, avions militaires…), c\'est à toi de décider : vérifie la fiche de certification (TCDS) du type en cas de doute.</div></div>';
+  /* flotte */
+  var FL=fleet();
+  h+='<div class="card"><h3>Ma flotte</h3><div class="hint">Le numéro de l\'avion (P45, 129…) avec son immatriculation et son type. À la saisie d\'un vol, le numéro suffit. L\'appli apprend toute seule à chaque vol ; corrige ou complète ici.</div>'+
+     '<div style="overflow-x:auto"><table class="t rep" id="fleetTab"><tr><th>N°</th><th>Immat.</th><th>Type</th><th>Cat.</th><th></th></tr>'+FL.map(fleetRow).join('')+'</table></div>'+
+     '<div class="row" style="margin-top:8px"><button class="btn sec" onclick="$(\'fleetTab\').insertAdjacentHTML(\'beforeend\', fleetRow({}))">+ Avion</button><button class="btn" onclick="saveFleet()">Enregistrer la flotte</button></div></div>';
   h+='<div class="card"><h3>Reports du carnet précédent</h3><div class="hint">Heures déjà acquises avant l\'appli, une ligne par type d\'avion (temps en H:MM). Cat. : SE mono, ME multi, MP multi-pilote.</div>'+
      '<div style="overflow-x:auto"><table class="t rep" id="repTab"><tr><th>Type</th><th>Cat.</th><th>Total</th><th>Att. J</th><th>Att. N</th><th>Nuit</th><th>IFR</th><th>CdB</th><th>Copi</th><th>DC</th><th>Instr.</th><th>Simu</th>'+(secu()?'<th>Largages</th>':'')+'<th></th></tr>'+
      DATA.reports.map(repRow).join('')+'</table></div>'+
      '<div class="row" style="margin-top:8px"><button class="btn sec" onclick="addRep()">+ Ligne</button><button class="btn" onclick="saveReps()">Enregistrer les reports</button></div></div>';
   $('app').innerHTML=h;
+  bindCs25();
+}
+function fleetRow(x){
+  return '<tr>'+['num','reg','type','cat'].map(function(k){ return '<td><input data-k="'+k+'" class="up" value="'+esc(x[k]||'')+'" style="width:'+(k==='cat'?'44px':k==='num'?'60px':'90px')+'"></td>'; }).join('')+'<td><button class="mini" onclick="this.closest(\'tr\').remove()">✕</button></td></tr>';
+}
+function saveFleet(){
+  var L=[], seen={};
+  document.querySelectorAll('#fleetTab tr').forEach(function(tr,i){ if (!i) return; var o={};
+    tr.querySelectorAll('input').forEach(function(inp){ o[inp.getAttribute('data-k')]=inp.value.trim().toUpperCase(); });
+    var k=numKey(o.num); if (!k || seen[k]) return; seen[k]=1; if (o.cat && ['SE','ME','MP'].indexOf(o.cat)<0) o.cat=''; L.push(o); });
+  api('saveSettings', {fleet:L}).then(function(d){ DATA=d; toast('Flotte enregistrée ✓ ('+L.length+' avion'+(L.length>1?'s':'')+')'); renderTypes(); }).catch(err);
+}
+function bindCs25(){
+  document.querySelectorAll('[data-cs25]').forEach(function(cb){ cb.addEventListener('change', function(){
+    var m=Object.assign({}, cs25Map()); m[typeKey(cb.getAttribute('data-cs25'))]=cb.checked;
+    api('saveSettings', {cs25:m}).then(function(d){ DATA=d; renderTypes(); toast(cb.checked?'Compté en CS-25 ✓':'Retiré des heures CS-25'); }).catch(err);
+  }); });
 }
 var REPF=['type','cat','total','ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','fstd'];
 function repRow(r){
@@ -754,14 +812,20 @@ function renderForm(){
        '<label class="f">Temps de vol total</label><input id="total" inputmode="decimal" placeholder="1:30" value="'+hmb(e.total)+'" style="font-weight:800;font-size:20px">'+
        '<div class="hint" id="totHint">Calculé avec les heures de bloc, ou à saisir directement.</div></div>';
 
-    h+='<div class="card"><h3>Avion</h3><div class="row"><div><label class="f">Type</label><input id="type" list="dl-type" class="up" value="'+esc(e.type)+'" placeholder="DA42"></div>'+
+    h+='<div class="card"><h3>Avion</h3><div class="row"><div><label class="f">N° de l\'avion</label><input id="acNum" list="dl-acnum" class="up" value="'+esc(e.acNum||'')+'" placeholder="ex. P45, 129"></div>'+
        '<div><label class="f">Immatriculation</label><input id="reg" list="dl-reg" class="up" value="'+esc(e.reg)+'" placeholder="F-HxxX"></div></div>'+
+       '<div class="hint" id="acHint">Tape juste le numéro de l\'avion : l\'immatriculation et le type se remplissent tout seuls dès que l\'appli le connaît.</div>'+
+       '<div class="hint"><a href="https://www.ecologie.gouv.fr/politiques-publiques/immatriculation-aeronefs" target="_blank" rel="noopener">🔎 Retrouver le type d\'un avion civil français (F-xxxx) sur le registre officiel de la DGAC</a></div>'+
+       '<datalist id="dl-acnum">'+fleet().map(function(x){ return '<option value="'+esc(x.num)+'">'+esc(x.reg+' · '+x.type)+'</option>'; }).join('')+'</datalist>'+
+       '<label class="f">Type</label><input id="type" list="dl-type" class="up" value="'+esc(e.type)+'" placeholder="DA42">'+
        '<label class="f">Catégorie</label>'+seg('cat',[['SE','Mono SE'],['ME','Multi ME'],['MP','Multi-pilote']],e.cat)+'</div>';
 
     h+='<div class="card"><h3>Fonction</h3>'+seg('fn',[['PIC','CdB'],['COP','Copilote'],['DUAL','Double cde'],['INSTR','Instructeur']],e.fn)+
        '<label class="f">Nom du commandant de bord</label><input id="picName" list="dl-pic" class="up" value="'+esc(e.picName)+'">'+
        '<div class="row"><div>'+stepper('ldgDay','Atterrissages jour')+'</div><div>'+stepper('ldgNight','Atterrissages nuit')+'</div></div>'+
-       (secu()?'<div class="row"><div>'+stepper('drops','💧 Largages')+'</div><div></div></div>':'')+'</div>';
+       (secu()?'<div class="row"><div>'+stepper('drops','💧 Largages')+'</div><div></div></div>':'')+
+       '<label class="f">Mission opérationnelle</label>'+seg('mission', MISSIONS, e.mission||'')+
+       '<div class="hint">Feu, guerre / OPEX, SAR, évasan : comptées à part dans le Bilan, et notées dans les remarques du PDF.</div></div>';
 
     h+='<div class="card"><h3>Conditions</h3><div class="row"><div>'+durField('night','Nuit',true)+'</div><div>'+durField('ifr','IFR',true)+'</div></div>'+
        '<details'+(e.xc||e.actInst||e.simInst||e.appNo?' open':'')+'><summary>Plus de détails (navigation, capote, approches)</summary>'+
@@ -791,7 +855,7 @@ function readForm(){
   e.date=val('date');
   e.remarks=val('remarks').trim();
   if (e.kind==='SIM'){ e.simType=val('simType').trim().toUpperCase(); e.total=parseDur(val('total')); return; }
-  ['depPlace','arrPlace','type','reg','picName','appType'].forEach(function(k){ e[k]=val(k).trim().toUpperCase(); });
+  ['depPlace','arrPlace','type','reg','picName','appType','acNum'].forEach(function(k){ e[k]=val(k).trim().toUpperCase(); });
   e.depTime=val('depTime'); e.arrTime=val('arrTime');
   ['total','night','ifr','xc','actInst','simInst','pic','copi','dual','instr'].forEach(function(k){ e[k]=parseDur(val(k)); });
   ['ldgDay','ldgNight','appNo','drops'].forEach(function(k){ e[k]=$(k)?Math.max(0,parseInt(val(k),10)||0):(Number(e[k])||0); });
@@ -854,6 +918,20 @@ function bindForm(){
     });
     el.addEventListener('blur', function(){ var v=parseDur(el.value); if(!isNaN(v)) el.value=hmb(v); });
   });
+  var applyFleet=function(v, from){
+    var x=fleetFind(v), hint=$('acHint'); if (!hint) return false;
+    if (x){
+      $('acNum').value=String(x.num).toUpperCase();
+      $('reg').value=x.reg||''; if (x.type) $('type').value=x.type;
+      if (x.cat){ EDIT.cat=x.cat; document.querySelectorAll('[data-seg="cat"] button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-val')===x.cat); }); }
+      hint.innerHTML='✓ <b>'+esc(String(x.num).toUpperCase())+'</b> → '+esc(x.reg)+(x.type?' · '+esc(x.type):'')+' <span style="opacity:.7">(ta flotte)</span>';
+      return true;
+    }
+    if (from==='num' && numKey(v)) hint.innerHTML='Avion <b>'+esc(v.toUpperCase())+'</b> pas encore connu : complète son immatriculation et son type, l\'appli s\'en souviendra.';
+    return false;
+  };
+  var an=$('acNum'); if (an){ an.addEventListener('change', function(){ applyFleet(an.value,'num'); }); an.addEventListener('input', function(){ if (fleetFind(an.value) && numKey(an.value).length>=2) applyFleet(an.value,'num'); }); }
+  var rg=$('reg'); if (rg) rg.addEventListener('change', function(){ if (/^[A-Z]{0,3}\s?-?\s?\d{1,4}$/i.test(rg.value.trim())) applyFleet(rg.value,'reg'); });
   var ty=$('type'); if (ty) ty.addEventListener('change', function(){
     var c=catForType(ty.value); if (c){ EDIT.cat=c; document.querySelectorAll('[data-seg="cat"] button').forEach(function(x){ x.classList.toggle('on', x.getAttribute('data-val')===c); }); }
   });
@@ -875,12 +953,20 @@ function submit(){
   var dup = findDup(e);
   if (dup && !confirm('Ce vol existe peut-être déjà : '+frDate(dup.date)+' '+(dup.reg||dup.type)+(dup.depTime?' décollage '+dup.depTime:'')+' ('+hm(dup.total)+').\nEnregistrer quand même ?')) return;
   var out={};
-  ['id','kind','date','depPlace','depTime','arrPlace','arrTime','type','reg','cat','total','picName','ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','xc','actInst','simInst','appNo','drops','appType','simType','fn','remarks','src','reviewId']
+  ['id','kind','date','depPlace','depTime','arrPlace','arrTime','type','reg','acNum','mission','cat','total','picName','ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','xc','actInst','simInst','appNo','drops','appType','simType','fn','remarks','src','reviewId']
     .forEach(function(k){ var v=e[k]; out[k]=(v==null||(typeof v==='number'&&isNaN(v)))?'':v; });
-  if (e.kind==='SIM'){ ['depPlace','depTime','arrPlace','arrTime','type','reg','cat','picName','appType','fn'].forEach(function(k){ out[k]=''; });
+  if (e.kind==='SIM'){ ['depPlace','depTime','arrPlace','arrTime','type','reg','acNum','mission','cat','picName','appType','fn'].forEach(function(k){ out[k]=''; });
     ['ldgDay','ldgNight','night','ifr','pic','copi','dual','instr','xc','actInst','simInst','appNo','drops'].forEach(function(k){ out[k]=0; }); out.type=e.simType; }
   busy(true);
-  api('saveFlight', out).then(function(d){
+  /* la flotte retient le numéro → immatriculation / type / catégorie */
+  var learn=null;
+  if (out.acNum && out.reg && e.kind!=='SIM'){
+    var fl=((DATA.settings&&DATA.settings.fleet)||[]).slice(), k=numKey(out.acNum), i=-1;
+    fl.forEach(function(x,j){ if (numKey(x.num)===k) i=j; });
+    var ent={num:out.acNum, reg:out.reg, type:out.type, cat:out.cat};
+    if (i<0) { fl.push(ent); learn=fl; } else if (fl[i].reg!==ent.reg || fl[i].type!==ent.type || fl[i].cat!==ent.cat) { fl[i]=ent; learn=fl; }
+  }
+  api('saveFlight', out).then(function(d){ return learn ? api('saveSettings', {fleet:learn}) : d; }).then(function(d){
     DATA=d; fillLists(); busy(false);
     if (e.reviewId){ toast('Ligne validée ✓'); show(DATA.review.length?'review':'import'); return; }
     toast(e.id?'Vol modifié ✓':'Vol enregistré ✓'); show('home');
@@ -1686,7 +1772,7 @@ function renderDocForm(){
   var d=DOCEDIT, iOS=/iPad|iPhone|iPod/.test(navigator.userAgent);
   var files=docFiles(d).filter(function(f){ return DOCRM.indexOf(f.id)<0; });
   var h='<div class="card"><h3>'+(d.id?'Modifier le document':'Nouveau document')+'</h3>'+
-    '<label class="f">Fichiers (photo recto/verso, scan ou PDF)</label><div class="thumbs" id="thumbs">'+
+    '<label class="f">Fichiers (photo recto/verso, scan ou PDF)</label><div class="hint">Mets le recto <b>et</b> le verso dans la même fiche : le lecteur combine les deux (numéro et nom au recto, qualifications et dates au verso).</div><div class="thumbs" id="thumbs">'+
     files.map(function(f){ return '<div class="th"><a href="'+esc(f.url||('https://drive.google.com/file/d/'+f.id+'/view'))+'" target="_blank"><img data-fid="'+esc(f.id)+'" alt=""><span>'+(/pdf/.test(f.mime)?'PDF':'')+'</span></a><button onclick="rmDocFile(\''+esc(f.id)+'\')">✕</button></div>'; }).join('')+
     DOCUP.map(function(u,i){ return '<div class="th new"><img src="'+(u.preview||'')+'" alt=""><span>'+(u.preview?'':'PDF')+'</span><button onclick="rmDocUp('+i+')">✕</button></div>'; }).join('')+
     '</div><div class="pick" style="justify-content:flex-start"><label>📄 Ajouter un fichier<input type="file" id="docFile" multiple accept="image/*,application/pdf,.pdf,.heic,.heif"></label>'+
@@ -1766,7 +1852,18 @@ function rmDocFile(fid){ if (!confirm('Retirer ce fichier ? Il sera mis à la co
 var DOCAUTO=[];
 async function docImageWords(cv, onP){
   if (RELAY){ try { return (await visionWords({canvas:cv})).words; } catch(e){ if (e && e.quotaDay) toast('Lecture Cloud Vision du mois épuisée : l\'outil intégré prend le relais', 4000); } }
-  return (await GRID.tessWords(cv, onP)).words;
+  /* outil intégré : il ne lit que le texte droit. Page tournée (verso de licence en paysage…) → on essaie aussi à 90° et 270°. */
+  var good=function(ws){ return ws.filter(function(w){ return /[A-Za-zÀ-ÿ]{3,}/.test(w.t) && w.c>0.7; }).length; };
+  var best=(await GRID.tessWords(cv, onP)).words, gb=good(best);
+  if (gb<40){
+    for (var k of [1,3]){
+      var r=document.createElement('canvas'); r.width=cv.height; r.height=cv.width;
+      var x=r.getContext('2d'); x.translate(k===1?r.width:0, k===1?0:r.height); x.rotate(k*Math.PI/2); x.drawImage(cv,0,0);
+      var ws=(await GRID.tessWords(r, onP)).words, g=good(ws);
+      if (g>gb*1.3){ best=ws; gb=g; }
+    }
+  }
+  return best;
 }
 async function docWordsOf(u, onP){
   if (u.mime==='application/pdf'){
@@ -1795,6 +1892,7 @@ async function readDocNative(manual){
       var ws=await docWordsOf(DOCUP[i], function(p){ var m=$('docAiMsg'); if (m) m.textContent='Lecture du document… '+Math.round(p*100)+' %'; });
       words=words.concat(ws.map(function(w){ w.pg=(i*10)+(w.pg||0); return w; }));
     }
+    window.DOCWORDS=words;
     var r=DOCREAD.parse(words, {name:(DATA.settings||{}).name||''}), f=r.fields, filled=[];
     var set=function(k){ if (f[k] && !DOCEDIT[k]){ DOCEDIT[k]=f[k]; filled.push(k); } };
     if (f.cat && (!DOCEDIT.title)) { DOCEDIT.cat=f.cat; filled.push('cat'); }

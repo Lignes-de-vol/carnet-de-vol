@@ -9,8 +9,23 @@ var DOCREAD = (function () {
   function pad(n) { return String(n).padStart(2, '0'); }
 
   /* ---------- mots → lignes de texte ---------- */
-  function lines(words) {
-    var ws = (words || []).map(function (w) {
+  /* sens de lecture : Cloud Vision donne chaque mot avec ses coins dans le sens du texte ; une page tournée de 90° est remise à plat */
+  function upright(words) {
+    var ang = (words || []).filter(function (w) { return String(w.t || '').length >= 3 && w.v && w.v.length >= 2; })
+      .map(function (w) { return Math.atan2(w.v[1][1] - w.v[0][1], w.v[1][0] - w.v[0][0]); });
+    if (ang.length < 5) return words;
+    var q = [0, 0, 0, 0]; ang.forEach(function (a) { q[((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4]++; });
+    var k = q.indexOf(Math.max.apply(null, q)); if (!k) return words;
+    var c = Math.cos(-k * Math.PI / 2), sn = Math.sin(-k * Math.PI / 2);
+    return words.map(function (w) { var o = Object.assign({}, w); o.v = w.v.map(function (p) { return [p[0] * c - p[1] * sn, p[0] * sn + p[1] * c]; }); return o; });
+  }
+  function segs(words) {
+    var out = [];
+    lines(words, out);
+    return out;
+  }
+  function lines(words, segOut) {
+    var ws = upright(words || []).map(function (w) {
       var xs = w.v.map(function (q) { return q[0]; }), ys = w.v.map(function (q) { return q[1]; });
       var y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
       return { t: String(w.t || ''), x: Math.min.apply(null, xs), y: (y0 + y1) / 2, h: Math.max(1, y1 - y0), pg: w.pg || 0 };
@@ -24,9 +39,14 @@ var DOCREAD = (function () {
     });
     return out.map(function (L) {
       L.ws.sort(function (a, b) { return a.x - b.x; });
-      /* un grand blanc horizontal sépare deux blocs (ex. étiquette à gauche, valeur loin à droite) : on garde un séparateur lisible */
-      var s = '', prev = null;
-      L.ws.forEach(function (w) { if (prev) s += (w.x - prev.xe > L.h * 3 ? '   ' : ' '); s += w.t; prev = { xe: w.x + w.t.length * L.h * 0.5 }; });
+      /* un grand blanc horizontal sépare deux blocs (ex. deux colonnes du document) : on garde un séparateur lisible */
+      var s = '', prev = null, seg = null;
+      L.ws.forEach(function (w) {
+        var xe = w.x + w.t.length * L.h * 0.5, far = prev && w.x - prev.xe > L.h * 3;
+        if (prev) s += (far ? '   ' : ' '); s += w.t;
+        if (segOut) { if (!seg || far) { seg = { t: w.t, x0: w.x, x1: xe, y: L.y, h: L.h, pg: L.pg }; segOut.push(seg); } else { seg.t += ' ' + w.t; seg.x1 = xe; } }
+        prev = { xe: xe };
+      });
       return s;
     });
   }
@@ -39,17 +59,19 @@ var DOCREAD = (function () {
   function valid(y, m, d) { if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1930 || y > 2100) return ''; var dt = new Date(Date.UTC(y, m - 1, d)); return dt.getUTCMonth() === m - 1 ? y + '-' + pad(m) + '-' + pad(d) : ''; }
   function findDates(line, nowY) {
     var s = U(line).replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0'), out = [], m, re;
-    re = /(?<!\d)(\d{1,2})\s?[.\/\-]\s?(\d{1,2})\s?[.\/\-]\s?(\d{4}|\d{2})(?!\d)/g;
-    while ((m = re.exec(s))) { var iso = valid(y4(m[3], nowY), Number(m[2]), Number(m[1])); if (iso) out.push({ iso: iso, at: m.index, len: m[0].length }); }
+    re = /(?<!\d)(\d{1,2})\s?[.\/\-]\s?(\d{1,2})\s?[.\/\-]\s?(\d{4}\d?|\d{2})(?!\d)/g;   /* « 15/03/20224 » : un chiffre parasite (tampon) après l'année */
+    while ((m = re.exec(s))) { var iso = valid(y4(m[3].slice(0, 4), nowY), Number(m[2]), Number(m[1])); if (iso) out.push({ iso: iso, at: m.index, len: m[0].length }); }
     re = /(?<!\d)(\d{4})[.\/\-](\d{1,2})[.\/\-](\d{1,2})(?!\d)/g;
     while ((m = re.exec(s))) { iso = valid(Number(m[1]), Number(m[2]), Number(m[3])); if (iso) out.push({ iso: iso, at: m.index, len: m[0].length }); }
     re = /(?<!\d)(\d{1,2})\s?(?:ER)?\s?([A-Z]{3,9})\.?\s?(\d{4}|\d{2})(?!\d)/g;
     while ((m = re.exec(s))) { var mo = MONTHS[m[2]] || MONTHS[m[2].slice(0, 4)] || MONTHS[m[2].slice(0, 3)]; if (!mo) continue; iso = valid(y4(m[3], nowY), mo, Number(m[1])); if (iso) out.push({ iso: iso, at: m.index, len: m[0].length }); }
     return out;
   }
-  var RX_EXP = /(VALID(E|ITY)?\s*(UNTIL|TILL|THRU|THROUGH|TO)|VALABLE\s*(JUSQU|AU)|JUSQU.?\s*AU|JUSQU|EXPIR|ECHEANCE|FIN\s*DE\s*VALIDITE|DATE\s*LIMITE|DATE\s*D.?EXPIRATION|NEXT\s*(CHECK|EXAM)|PROCHAIN|VALIDITE|GULTIG|VALID)/;
-  var RX_ISS = /(DATE\s*OF\s*(INITIAL\s*)?ISSUE|ISSUED|DATE\s*DE\s*(1RE\s*|PREMIERE\s*)?DELIVRANCE|DELIVRE|DELIVRANCE|DATE\s*D.?EMISSION|EMIS\s*LE|ETABLI|DATE\s*DE\s*L.?EXAMEN|DATE\s*OF\s*(EXAMINATION|ASSESSMENT|TEST|CHECK)|DATE\s*DU\s*TEST|TEST\s*DATE|EXAMEN\s*DU|FAIT\s*(A|LE)|OBTENU|SKILL\s*TEST|DATE\s*OF\s*RATING)/;
+  var RX_EXP = /(VALID(E|ITY)?\s*(UNTIL|TILL|THRU|THROUGH|TO)|VALABLE\s*(JUSQU|AU)|JUSQU.?\s*AU|JUSQU|EXPIR|ECHEANCE|FIN\s*DE\s*VALIDITE|DATE\s*LIMITE|DATE\s*D.?EXPIRATION|NEXT\s*(CHECK|EXAM)|PROCHAIN|\bVALIDITE\b|GULTIG|\bVALID\b)/;
+  var RX_ISS = /(DATE\s*OF\s*(INITIAL\s*)?ISSUE|ISSUED|DATE\s*DE\s*(1RE\s*|PREMIERE\s*)?DELIVRANCE|DELIVRE|DELIVRANCE|DATE\s*D.?EMISSION|EMIS\s*LE|ETABLI|DATE\s*DE\s*L.?EXAMEN|DATE\s*OF\s*(\w+\s*)?(EXAMINATION|ASSESSMENT|TEST|CHECK)|PROFICIENCY\s*CHECK|CONTROLE\s*DE\s*COMPETENCES?|DATE\s*DU\s*TEST|TEST\s*DATE|EXAMEN\s*DU|FAIT\s*(A|LE)|OBTENU|SKILL\s*TEST|DATE\s*OF\s*RATING)/;
   var RX_DOB = /(BIRTH|NAISSANCE|NE\(?E?\)?\s*LE|DOB|GEBURT)/;
+  var RX_INIT = /(DELIVRANCE\s*INITIALE|INITIAL\s*ISSUE|PREMIERE\s*DELIVRANCE)/;
+  var RX_ALL = new RegExp([RX_EXP, RX_ISS, RX_DOB, RX_INIT].map(function (r) { return r.source; }).join('|'));
 
   /* ---------- zone MRZ (passeport, carte d'identité) ---------- */
   function mrz(ls, nowY) {
@@ -79,6 +101,16 @@ var DOCREAD = (function () {
     var H = /\(H\)|HELICOPT|HÉLICO/.test(T) ? '(H)' : '(A)';
     var lic = /LICEN[CS]E|LICENCE|BREVET|PART.?FCL|FLIGHT CREW/.test(T);
     var r = function (cat, title) { return { cat: cat, title: title }; };
+    /* une licence (format EASA Form 141) mentionne aussi la langue, le médical, la radio : elle passe en premier */
+    var strongLic = /FLIGHT CREW LICEN|LICENCE DE MEMBRE|EASA FORM 141|INTITULE DE LA LICENCE|TITLE OF LICEN/.test(T);
+    if (strongLic) {
+      if (/\bATPL\b/.test(T)) return r('licence', 'Licence ATPL' + H);
+      if (/\bMPL\b/.test(T)) return r('licence', 'Licence MPL');
+      if (/\bCPL\b/.test(T)) return r('licence', 'Licence CPL' + H);
+      if (/\bLAPL\b/.test(T) && !/PRIVILEGES DE LA LAPL|LAPL AND BIR|LAPL ET DU BIR/.test(T.replace(/PRIVILEGES? DE LA LAPL.*|EXCEPT FOR THE LAPL.*/g, ''))) return r('licence', 'Licence LAPL' + H);
+      if (/\bPPL\b/.test(T)) return r('licence', 'Licence PPL' + H);
+      if (/\bSPL\b/.test(T)) return r('licence', 'Licence SPL (planeur)');
+    }
     if (/P<[A-Z]{3}|PASSPORT|PASSEPORT/.test(T)) return r('autre', 'Passeport');
     if (/CARTE NATIONALE D.?IDENTITE|IDENTITY CARD|IDFRA|^I[D<]FRA/.test(T)) return r('autre', 'Carte d\'identité');
     if (/CEMPN|APTITUDE (MEDICALE )?(AU|AUX) (SERVICES?|FONCTIONS?) (AERIENS?|DE PERSONNEL NAVIGANT)|SERVICE DE SANTE DES ARMEES/.test(T)) return r('medical', 'Aptitude médicale militaire');
@@ -127,6 +159,12 @@ var DOCREAD = (function () {
     if (/\bSFI\b/.test(T)) return r('qualif', 'Qualification SFI');
     if (/\bCRI\b/.test(T)) return r('qualif', 'Qualification CRI');
     if (/\bIRI\b/.test(T)) return r('qualif', 'Qualification IRI');
+    /* verso de licence (tableau des qualifications) seul : on ne devine pas plus que ce qui est écrit */
+    if (/QUALIFICATIONS?[\s\S]{0,250}RATINGS?/.test(T) && /VALID UNTIL|VALIDE JUSQU/.test(T)) {
+      if (/\bMEP\b/.test(T)) return r('qualif', 'Qualification MEP (multimoteur à pistons)');
+      if (/\bSEP\b/.test(T)) return r('qualif', 'Qualification SEP (monomoteur à pistons)');
+      return null;
+    }
     if (/EXAMINER|EXAMINATEUR|\b(FE|TRE|CRE|IRE)\s*\(A\)/.test(T)) return r('qualif', 'Autorisation d\'examinateur (FE, TRE, CRE, IRE)');
     if (/\bMEP\b|MULTI.?ENGINE PISTON/.test(T)) return r('qualif', 'Qualification MEP (multimoteur à pistons)');
     if (/\bSEP\b|SINGLE.?ENGINE PISTON/.test(T)) return r('qualif', 'Qualification SEP (monomoteur à pistons)');
@@ -144,7 +182,10 @@ var DOCREAD = (function () {
   function parse(words, ctx) {
     ctx = ctx || {};
     var now = ctx.today ? new Date(ctx.today) : new Date(), nowY = now.getFullYear(), today = now.toISOString().slice(0, 10);
-    var ls = lines(words), T = U(ls.join('\n')), res = { fields: {}, found: [] };
+    /* la « liste des abréviations » imprimée au dos des licences cite tous les types (LAPL, PPL, CPL, ATPL, IR, Hélicoptère…) : on l'efface */
+    var DEF = /(\(?[A-Z«»]{0,5}\)?\s+)?(LICENCE DE PILOTE|INSTRUCTEUR|QUALIFICATION DE|AVION|HELICOPTERE|PLANEUR|BALLON|DIRIGEABLE|MONOMOTEUR|MULTIMOTEUR|MONOPILOTE|MULTIPILOTE|REGLES DE VOL|OPERATIONS PAR)[^()|]{0,70}\([^)]{3,60}\)?/g;
+    var ls = lines(words).map(function (l) { return /\(/.test(l) ? U(l).replace(DEF, ' ').replace(/\(?LIST(E)? (DES|OF) ABBREV[A-Z]*\)?/g, ' ') : l; }), res = { fields: {}, found: [] };
+    var T = U(ls.join('\n'));
     var put = function (k, v, why) { if (v && !res.fields[k]) { res.fields[k] = v; res.found.push(k + (why ? ' (' + why + ')' : '')); } };
 
     var z = mrz(ls, nowY);
@@ -153,17 +194,21 @@ var DOCREAD = (function () {
     if (z) { put('number', z.number, 'MRZ'); put('expiry', z.expiry, 'MRZ'); put('holder', z.holder, 'MRZ'); }
 
     /* dates avec leur étiquette (même ligne avant la date, sinon ligne au-dessus) */
-    var dates = [];
-    ls.forEach(function (l, i) {
-      findDates(l, nowY).forEach(function (dt) {
-        var before = U(l).slice(Math.max(0, dt.at - 60), dt.at), above = i ? U(ls[i - 1]) : '', after = U(l).slice(dt.at + dt.len, dt.at + dt.len + 25);
-        var lab = RX_DOB.test(before) || (!before.trim() && RX_DOB.test(above)) ? 'dob'
-          : RX_EXP.test(before) ? 'exp' : RX_ISS.test(before) ? 'iss'
-          : !before.replace(/[^A-Z]/g, '').length && RX_EXP.test(above) ? 'exp' : !before.replace(/[^A-Z]/g, '').length && RX_ISS.test(above) ? 'iss' : '';
-        dates.push({ iso: dt.iso, line: i, lab: lab, ctx: before + ' ' + after, txt: l });
+    /* chaque date avec son étiquette : dans le même bloc juste avant, sinon dans le bloc au-dessus de la même colonne */
+    var dates = [], sg = segs(words);
+    sg.forEach(function (g) {
+      findDates(g.t, nowY).forEach(function (dt) {
+        var before = U(g.t).slice(Math.max(0, dt.at - 60), dt.at);
+        var above = sg.filter(function (o) { return o !== g && o.pg === g.pg && o.y < g.y - g.h * 0.4 && o.y > g.y - g.h * 4.5 && o.x0 < g.x1 && o.x1 > g.x0; })
+          .sort(function (a, b) { return b.y - a.y; }).slice(0, 2).map(function (o) { return U(o.t); }).join(' | ');
+        var lab = function (rx) { return rx.test(before) || (!RX_ALL.test(before) && rx.test(above)); };
+        var l = lab(RX_DOB) ? 'dob' : lab(RX_INIT) ? 'init' : lab(RX_EXP) ? 'exp' : lab(RX_ISS) ? 'iss' : '';
+        dates.push({ iso: dt.iso, lab: l, txt: g.t });
       });
     });
     var nd = dates.filter(function (x) { return x.lab !== 'dob' && !(z && x.iso === z.dob); });
+    var dobs = dates.filter(function (x) { return x.lab === 'dob'; }).map(function (x) { return x.iso; });
+    nd = nd.filter(function (x) { return dobs.indexOf(x.iso) < 0; });
     var cat = res.fields.cat || '', title = res.fields.title || '';
     var exp = nd.filter(function (x) { return x.lab === 'exp'; }), iss = nd.filter(function (x) { return x.lab === 'iss'; });
     if (cat === 'medical' && exp.length > 1) {
@@ -174,16 +219,26 @@ var DOCREAD = (function () {
     }
     if (cat === 'licence' && !/drone|ULM/i.test(title)) {
       /* une licence n'expire pas : les dates « valid until » sont celles des qualifications portées */
-      var rat = [];
+      var rat = [], ratEnd = {};
       ls.forEach(function (l, i) {
         var u = U(l), m = u.match(/\b(SEP|MEP|SET|TMG|IR\s*\(?A?\)?\s*(SE|ME|SP|MP)?|FI\s*\(A\)|CRI|IRI|TRI|SFI|A3[1-5]0|A32[01]|B7[3-8]7|ATR\s?\d*|E1[79]0|NIGHT|MCCI)(?![A-Z0-9])/);
         if (!m || /CLASS\s*\/?\s*TYPE|REMARKS|REMARQUES/.test(u)) return;
         var ds = findDates(l, nowY).map(function (x) { return x.iso; }).filter(function (x) { return x > '2000'; });
+        var rk = m[0].replace(/\s+/g, ' ').replace(/\(.*$/, '').trim();
+        if (ds.length) { var last = ds.sort().pop(); if (!ratEnd[rk] || last > ratEnd[rk]) ratEnd[rk] = last; }
         rat.push(m[0].replace(/\s+/g, ' ') + (ds.length ? ' jusqu\'au ' + ds[ds.length - 1].split('-').reverse().join('/') : ''));
       });
+      /* la licence n'expire pas, mais ses qualifications oui : la plus proche échéance sert d'alerte */
+      var ends = Object.keys(ratEnd).map(function (k) { return ratEnd[k]; }).sort();
+      if (ends.length) { put('expiry', ends[0], 'qualification ' + Object.keys(ratEnd).filter(function (k) { return ratEnd[k] === ends[0]; }).join(', ')); }
       if (rat.length) put('notes', 'Qualifications portées : ' + rat.filter(function (x, i) { return rat.indexOf(x) === i; }).slice(0, 8).join(' · '));
-      if (iss.length) put('issued', iss[0].iso, 'étiquette');
+      var ini = nd.filter(function (x) { return x.lab === 'init'; });
+      if (iss.length) put('issued', iss.map(function (x) { return x.iso; }).sort().pop(), 'date d\'émission');
+      else if (ini.length) put('issued', ini[0].iso, 'délivrance initiale');
       else if (nd.length) put('issued', nd.map(function (x) { return x.iso; }).filter(function (x) { return x <= today; }).sort()[0], 'plus ancienne date');
+      if (ini.length && res.fields.issued !== ini[0].iso) res.fields.notes = (res.fields.notes ? res.fields.notes + '\n' : '') + 'Délivrance initiale : ' + ini[0].iso.split('-').reverse().join('/');
+      var lng = T.match(/(FRANCAIS|ANGLAIS|ENGLISH|FRENCH)[^\n|]{0,25}?(?:NIVEAU|LEVEL)\s*([456])/);
+      if (lng) res.fields.notes = (res.fields.notes ? res.fields.notes + '\n' : '') + 'FCL.055 : ' + (/FRAN|FRENCH/.test(lng[1]) ? 'français' : 'anglais') + ' niveau ' + lng[2];
     } else {
       if (exp.length) put('expiry', exp.map(function (x) { return x.iso; }).sort()[0], 'étiquette');
       if (iss.length) put('issued', iss.map(function (x) { return x.iso; }).sort()[0], 'étiquette');
@@ -221,7 +276,7 @@ var DOCREAD = (function () {
     var notes = [];
     var lim = T.match(/\b(VDL|VML|VNL|VCL|TML|SSL|OML|OCL|OSL|OPL|RXO|AHL|SIC|SSL)\b/g);
     if (lim && cat === 'medical') notes.push('Limitations : ' + lim.filter(function (x, i) { return lim.indexOf(x) === i; }).join(', '));
-    var auth = (T.match(/\b(DGAC|EASA|LBA|CAA|AESA|ENAC|FOCA|OFAC|DGTA|ILT|BCAA|DSAE|CEMPN)\b/) || [])[1] || (/DIRECTION GENERALE DE L.?AVIATION CIVILE/.test(T) ? 'DGAC' : '');
+    var auth = (/DIRECTION GENERALE DE L.?AVIATION CIVILE|\bDSAC\b/.test(T) ? 'DGAC' : '') || (T.match(/\b(DGAC|LBA|CAA|AESA|ENAC|FOCA|OFAC|DGTA|ILT|BCAA|DSAE|CEMPN|EASA)\b/) || [])[1];
     if (auth) notes.push('Autorité : ' + auth);
     if (z && z.dob) notes.push('Né(e) le ' + z.dob.split('-').reverse().join('/'));
     if (notes.length) res.fields.notes = (res.fields.notes ? res.fields.notes + '\n' : '') + notes.join(' · ');
@@ -231,6 +286,6 @@ var DOCREAD = (function () {
     return res;
   }
 
-  return { parse: parse, lines: lines, findDates: findDates, detect: detect };
+  return { parse: parse, lines: lines, segs: segs, findDates: findDates, detect: detect };
 })();
 if (typeof module !== 'undefined') module.exports = DOCREAD;
