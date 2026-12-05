@@ -295,7 +295,7 @@ var GRID = (function () {
     var k2 = ty.replace(/[^A-Z0-9]/g, '');
     if (/^(AJ|A[JI]E?[TVY]|ALPHA|ALPHAJET|AJET)/.test(k2)) ty = 'ALPHAJET';
     else if (/^TB3/.test(k2)) ty = 'TB30';
-    else if (/^M?2000/.test(k2) || /^MIRAGE/.test(k2)) ty = k2.replace(/^MIRAGE/, 'M');
+    else if (/^(M|MIRAGE)?2000/.test(k2)) { var sx = k2.replace(/^(MIRAGE|M)?2000/, ''); ty = sx === '5' || sx === '5F' || sx === '5MK2' ? 'M2000-5' : 'M2000' + sx; }
     return { type: ty, reg: reg };
   }
 
@@ -454,6 +454,9 @@ var GRID = (function () {
     while (rowsOut.length && !rowsOut[0].date && !rowsOut[0].totalTime) rowsOut.shift();
     rowsOut.forEach(function (r, i) { r.line = i + 1; });
     var printed = {}; pages.forEach(function (pg) { if (pg && pg.printed.pageTotalTime) printed = pg.printed; });
+    if (!rowsOut.length && ws.some(function (w) { return /^(BILAN|TOTAL|TOTAUX|REPORT)$/.test(key(w.t)); }))
+      return { ok: false, recap: true, why: 'page sans vol (seulement le bilan / total du mois)', tpl: tpl.id, anchors: best.found,
+        ex: { isLogbookPage: false, rows: [], comment: 'page sans vol : seulement le bilan / total du mois' } };
     var dateFound = tpl.cols.some(function (c, i) { return c.k === 'date' && best.m[i]; });
     var dated = rowsOut.filter(function (r) { return r.date; }).length;
     var valid = rowsOut.length > 0 && dated >= Math.max(1, rowsOut.length * 0.5) && (dateFound || dated >= 3);

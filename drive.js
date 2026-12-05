@@ -316,7 +316,7 @@ var SERVER = {
     var now = nowIso();
     STORE.review = STORE.review.filter(function (r) {
       if (ids.indexOf(r.id) < 0) return true;
-      r.updated = now; r.doubts = r.doubts ? 'validé : ' + r.doubts : ''; STORE.flights.push(r); return false;
+      r.updated = now; r.doubts = r.doubts ? 'validé : ' + r.doubts : ''; if (r.type) r.type = normType_(r.type); STORE.flights.push(r); return false;
     });
     return persist().then(publicData);
   },
