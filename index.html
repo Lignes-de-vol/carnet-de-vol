@@ -1081,6 +1081,8 @@ async function readPageFree(img, src){
     var ans=await askMonthYear(img, nd.g.seen);
     if (ans){ IMP.lastMY=ans; var t2=await tryWords(nd.label, nd.words, nd.W, nd.H, ans); tries.push(t2); if (t2.g.ok) best=t2; }
   }
+  var rc=tries.filter(function(t){ return t.g.recap; })[0];
+  if (rc && !(best && best.g.ok)) return {ex:rc.g.ex, passes:tries.length};
   if (!best || !best.g.ok){
     var far=tries.slice().sort(function(a,b){ return ((b.g.ex&&b.g.ex.rows.length)||0)+(b.g.anchors||0)/100-((a.g.ex&&a.g.ex.rows.length)||0)-(a.g.anchors||0)/100; })[0]||best;
     var why=((far&&far.g.why)||'rien de lisible')+(far&&far.label?' ['+far.label+(far.g.anchors?', '+far.g.anchors+' en-têtes':'')+(far.g.ex&&far.g.ex.rows?', '+far.g.ex.rows.length+' lignes':'')+']':'');
@@ -1309,11 +1311,14 @@ function renderReview(){
   var h='';
   if (!list.length){ $('app').innerHTML='<div class="card" style="text-align:center">✓ Rien à vérifier.<br><br><button class="btn sec" onclick="show(\'import\')">Retour à l\'import</button></div>'; return; }
   h+='<div class="card"><h3>'+list.length+' ligne(s) à vérifier</h3><div class="hint">Compare la lecture avec la bande d\'image (la ligne est encadrée). <b>Valider</b> l\'ajoute au carnet, <b>Corriger</b> ouvre la fiche, <b>✗</b> la rejette. Ces lignes ne comptent pas dans tes totaux tant qu\'elles ne sont pas validées.</div>'+
-     '<div class="row" style="margin-top:10px"><button class="btn sec" onclick="validateAll()">Tout valider</button><button class="btn sec" onclick="show(\'import\')">Import</button></div></div>';
+     '<div class="row" style="margin-top:10px"><button class="btn sec" onclick="validateAll()">Tout valider</button><button class="btn sec" style="color:#b3261e" onclick="rejectAll()">🗑 Tout rejeter</button></div>'+
+     (bilanIds().length?'<button class="btn" style="margin-top:8px" onclick="rejectBilans()">🧹 Retirer les '+bilanIds().length+' ligne(s) de bilan / total</button>':'')+
+     '<div class="hint" style="margin-top:6px">Les lignes sont regroupées par fichier : le bouton 🗑 de chaque groupe rejette seulement ce fichier.</div></div>';
   var cur='';
   list.forEach(function(f){
     var si=srcInfo(f.src), grp=(si.file||'Saisie')+(si.page?' · page '+si.page:'');
-    if (grp!==cur){ cur=grp; h+='<div class="month">'+esc(grp)+'</div>'; }
+    if (grp!==cur){ cur=grp; var nG=list.filter(function(g){ var s2=srcInfo(g.src); return ((s2.file||'Saisie')+(s2.page?' · page '+s2.page:''))===grp; }).length;
+      h+='<div class="month" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>'+esc(grp)+' ('+nG+')</span><button class="btn sec" style="width:auto;padding:4px 10px;min-height:0;font-size:13px" data-grp="'+esc(grp)+'" onclick="rejectGroup(this.dataset.grp)">🗑 rejeter</button></div>'; }
     h+='<div class="rv" id="rv-'+esc(f.id)+'"><div class="fl" style="padding:0;border:0"><div><div class="r">'+(f.date&&f.date.indexOf('0000')!==0?frDate(f.date):'<span class="ko">date ?</span>')+
        ' · '+esc(f.kind==='SIM'?(f.simType||'FSTD'):(f.reg||f.type||'?'))+'</div><div class="m">'+rvDetail(f)+'</div></div><div class="d">'+hm(f.total)+'</div></div>'+
        (si.img?'<div class="stripbox"><canvas class="strip" data-img="'+esc(f.id)+'"></canvas></div><div class="hint">↔ fais glisser la bande pour lire toute la ligne</div>':'')+
@@ -1331,6 +1336,19 @@ function renderReview(){
 }
 var backupTimer=null;
 function backupSoon(){ /* remplacé par schedulePdf() automatique */ }
+function rejectIds(ids, label){
+  if (!ids.length) return;
+  if (!confirm('Rejeter '+ids.length+' ligne(s)'+(label?' de « '+label+' »':'')+' ? Elles ne seront pas ajoutées au carnet (tes vols déjà enregistrés ne sont pas touchés).')) return;
+  toast('Suppression de '+ids.length+' ligne(s)…', 3000);
+  api('rejectReview', ids).then(function(d){ DATA=d; fillLists(); render(); toast(ids.length+' ligne(s) rejetée(s) ✓'); }).catch(err);
+}
+/* Bilans déjà en attente dans « À vérifier » : mêmes règles que le moteur */
+function bilanIds(){ return (DATA.review||[]).filter(function(f){ return isSummaryRow_(f, f) || /TOTAL DU MOIS|BILAN|TOTAUX/i.test(f.doubts||''); }).map(function(f){ return f.id; }); }
+function rejectBilans(){ rejectIds(bilanIds(), 'bilans et totaux'); }
+function rejectAll(){ rejectIds((DATA.review||[]).map(function(r){ return r.id; }), ''); }
+function rejectGroup(grp){
+  rejectIds((DATA.review||[]).filter(function(f){ var si=srcInfo(f.src); return ((si.file||'Saisie')+(si.page?' · page '+si.page:''))===grp; }).map(function(r){ return r.id; }), grp);
+}
 function valRev(id){
   var el=$('rv-'+id); if (el) el.style.opacity=.4;
   api('validateReview', [id]).then(function(d){ DATA=d; fillLists(); render(); toast('Ajouté au carnet ✓'); backupSoon(); }).catch(err);

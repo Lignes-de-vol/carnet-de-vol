@@ -275,6 +275,7 @@ var GRID = (function () {
     var m = s.match(/^(\d{1,3})$/); return m ? String(Number(m[1])) : '';
   }
   function dateCell(cell, ctx) {
+    if (/[A-Za-zÀ-ÿ]{3,}/.test(String(cell))) return { date: '', raw: cell, ys: 'unknown' };
     var s = fixDigits(String(cell).replace(/[iıíj]/g, '1')).replace(/\s+/g, '').replace(/[^0-9\/.\-]/g, ''), m;
     if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/))) {
       var y = m[3].length === 2 ? (Number(m[3]) > 50 ? '19' : '20') + m[3] : m[3];
@@ -332,6 +333,9 @@ var GRID = (function () {
   function read(words, W, H, opt) {
     opt = opt || {};
     var ws = prep(words);
+    var allT = words.map(function (w) { return key(w.t); }).join(' ');
+    if (/RECAPITULATION|RECAPITULATIF|BILANANNUEL/.test(allT.replace(/ /g, '')) && (words.map(function (w) { return w.t; }).join(' ').match(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g) || []).length < 3)
+      return { ok: false, recap: true, why: 'page de récapitulation (totaux), ignorée', ex: { isLogbookPage: false, rows: [], comment: 'page de récapitulation / bilan : aucun vol à reprendre' } };
     if (ws.length < 8) return { ok: false, why: 'trop peu de texte', ex: { isLogbookPage: false, rows: [] } };
     var ang = opt.noSkew ? 0 : skewOf(ws);
     rotate(ws, ang, W, H);
@@ -386,7 +390,7 @@ var GRID = (function () {
       var anc = []; tpl.cols.forEach(function (c, i) { if (c.p === p && best.m[i]) anc.push(best.m[i].w); });
       var y0 = anc.length ? Math.max.apply(null, anc.map(function (w) { return w.Y1; })) : hb;
       /* pied de page : « TOTAL … » sous les données */
-      var foot = ws.filter(function (w) { return w.Y > y0 && w.X >= xL && w.X <= xR && /^(TOTAL|TOTAUX|REPORT|CARNET|PAGE)$/.test(key(w.t)) && w.X < cols[Math.min(cols.length - 1, 3)].R + gap * 6; })
+      var foot = ws.filter(function (w) { return w.Y > y0 && w.X >= xL && w.X <= xR && /^(TOTAL|TOTAUX|REPORT|CARNET|PAGE|BILAN)$/.test(key(w.t)) && w.X < cols[Math.min(cols.length - 1, 3)].R + gap * 6; })
         .sort(function (a, b) { return a.Y - b.Y; })[0];
       if (foot && (!FOOT || foot.Y0 < FOOT)) FOOT = foot.Y0;
       var yEnd = forcedEnd || (foot ? foot.Y0 - 2 : H);
@@ -412,7 +416,7 @@ var GRID = (function () {
     }
     var pages = [0, 1].map(function (p) { return buildPage(p, 0); });
     if (FOOT) pages = pages.map(function (pg, p) {
-      if (!pg || pgFoot[p]) return pg;
+      if (!pg || pg.yEnd <= FOOT + H * 0.02) return pg;
       return buildPage(pg.p, FOOT - 2);
     });
     var pg0 = pages[0], pg1 = pages[1];
@@ -478,6 +482,12 @@ var GRID = (function () {
       o.functionRaw = c.fn || '';
       o.picName = norm(c.picName || '');
       var tr = typeReg(c.typeReg || ''); o.aircraftType = tr.type; o.registration = tr.reg;
+      if (c.dayTime && dur(c.dayTime).charAt(0) === '?') {
+        var mj = norm(c.dayTime).match(/^\s*(\d{1,4}(?:[\s\-][A-Z]{1,3})?)\s+(\d.*)$/);
+        if (mj && dur(mj[2]).charAt(0) !== '?') { if (!o.registration) o.registration = mj[1].replace(/\s+/g, '-'); c.dayTime = mj[2]; }
+      }
+      var ad = norm((c.coef || '') + ' ' + (c.obs || '')).match(/\b([A-Z]{4})\s*\/\s*([A-Z]{4})\b/);
+      if (ad) { o.depPlace = ad[1]; o.arrPlace = ad[2]; c.obs = norm(c.obs || '').replace(/\b[A-Z]{4}\s*\/\s*[A-Z]{4}\b/, '').replace(/^\s*\/\s*[A-Z]{4}\b/, '').replace(/\b[A-Z]{4}\s*\/\s*$/, '').replace(/^[\s\/]+|[\s\/]+$/g, '').trim(); if (!c.obs) delete c.obs; }
       D('dayTime', 'dayTime'); D('simInst', 'simulatedInstrumentTime'); D('actInst', 'actualInstrumentTime'); D('night', 'nightTime'); D('total', 'totalTime');
       if (o.actualInstrumentTime) o.ifrTime = o.actualInstrumentTime;
       if (c.ldg) { o.landingsDay = int(c.ldg); if (!o.landingsDay) bad('landingsDay', 0.05); }

@@ -246,6 +246,20 @@ function fnFromRaw_(raw) {
   return '';
 }
 
+/* Lignes de BILAN (totaux de page, du mois, reports, cumuls) : ce ne sont pas des vols. */
+var SUMMARY_RE = /(^|[^A-Z])(TOTA[LU]X?|S\/?TOTAL|SOUS.?TOTAL|REPORTS?|A REPORTER|CUMULS?|BILANS?|RECAP\w*|RECAPITULATI\w*|ARRETE|CARNET ARR\w*|THIS PAGE|PREVIOUS PAGES?|PAGES PRECEDENTES|BROUGHT FORWARD|CARRIED FORWARD|GRAND TOTAL|POUR LE MOIS|MOIS DE)([^A-Z]|$)/;
+function summaryText_(o) {
+  return ['aircraftType', 'registration', 'picName', 'remarks', 'functionRaw', 'depPlace', 'arrPlace', 'dateRaw', 'simulatorType', 'type', 'reg', 'fn', 'approachType', 'simType']
+    .map(function (k) { return str_(o[k]); }).join(' | ').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+/* Vrai si la ligne est un bilan : mot « total / report / cumul… », durée impossible pour un seul vol, ou trop d'atterrissages. */
+function isSummaryRow_(o, f) {
+  if (SUMMARY_RE.test(summaryText_(o))) return 'mention « total / report / bilan »';
+  if (f.kind === 'SIM' ? f.total > 8 * 60 : f.total > 20 * 60) return 'durée trop longue pour un seul vol (' + hm0_(f.total) + ')';
+  if ((Number(f.ldgDay) || 0) + (Number(f.ldgNight) || 0) > 25) return 'trop d\'atterrissages pour un seul vol';
+  return '';
+}
+
 function processExtraction_(ex, ctx) {
   var out = { toAdd: [], toReview: [], dupes: 0, report: [], read: 0, status: 'ok', message: '', lastDate: ctx.lastDate || '' };
   var rows = (ex && ex.rows) || [];
@@ -359,8 +373,21 @@ function processExtraction_(ex, ctx) {
     var conf = Number(rr.confidence);
     if (!(conf >= 0 && conf <= 1)) conf = 0.7;
     if (dt.date) prevDate = dt.date > prevDate ? dt.date : prevDate;
-    return { f: f, doubts: doubts, conf: conf, line: Number(rr.line) || 0, box: rr.box || null, dt: dt };
+    return { f: f, doubts: doubts, conf: conf, line: Number(rr.line) || 0, box: rr.box || null, dt: dt, summary: isSummaryRow_(rr, f) };
   });
+  /* Bilans : retirés avant tout contrôle. Une ligne égale à la somme des lignes au-dessus est aussi un total. */
+  var run = 0, nAbove = 0;
+  cands.forEach(function (c) {
+    if (!c.summary && nAbove >= 2 && c.f.total > 0 && Math.abs(c.f.total - run) <= 1 && !c.f.reg) c.summary = 'égale à la somme des lignes au-dessus (total)';
+    if (!c.summary) { run += c.f.total || 0; nAbove++; }
+  });
+  out.summaries = 0;
+  cands = cands.filter(function (c) {
+    if (!c.summary) return true;
+    out.summaries++; out.report.push({ line: c.line, date: c.f.date, acft: c.f.reg || c.f.type, total: c.f.total, status: 'bilan ignoré', note: c.summary });
+    return false;
+  });
+  if (!cands.length) { out.status = 'ignorée'; out.message = 'page de totaux / bilans uniquement (' + out.summaries + ' ligne(s) ignorée(s))'; return out; }
 
   // 2. Chronologie : on garde la plus longue suite de dates croissantes ; les autres lignes sont suspectes.
   //    Pour une date hors séquence on essaie l'inversion jour/mois (12/03 ↔ 03/12).
@@ -499,6 +526,7 @@ function processExtraction_(ex, ctx) {
   if (totalCheck === 'ok') out.message = 'total de page ✓ (' + hm0_(printed) + ')';
   else if (totalCheck === 'écart') out.message = 'total de page ' + hm0_(printed) + ' ≠ somme lue ' + hm0_(sumRead);
   if (pageRescanned) out.message = (out.message ? out.message + ' ; ' : '') + 'page déjà importée (scan en double)';
+  if (out.summaries) out.message = (out.message ? out.message + ' ; ' : '') + out.summaries + ' ligne(s) de bilan/total ignorée(s)';
   return out;
 }
 
