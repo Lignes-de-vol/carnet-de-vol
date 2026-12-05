@@ -614,7 +614,7 @@ function renderSettings(){
     '<div class="hint">Tu utilisais la version « Google Apps Script » ? Ouvre ta feuille <b>Carnet de vol – base de données</b> dans Google Drive › Fichier › Télécharger › <b>Microsoft Excel (.xlsx)</b>, puis choisis ce fichier ici. Vols, lignes à vérifier, reports et fiches de licences sont repris ; rien n\'est importé deux fois.</div>'+
     '<div class="pick" style="justify-content:flex-start"><label>📥 Choisir le fichier .xlsx<input type="file" id="oldXlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div><div id="oldRes" class="hint">'+(OLDRES||'')+'</div></div>';
   if (IS_GAS && DATA.user) h+='<div class="card"><h3>Compte</h3><div style="font-size:15px">'+esc(DATA.user.displayName||'')+'<br><span class="hint">'+esc(DATA.user.emailAddress||'')+'</span></div><br>'+
-    '<button class="btn sec" onclick="signOut()">Se déconnecter</button><div class="hint" style="margin-top:10px">'+LEGAL_LINKS+'</div><div class="hint" style="margin-top:8px">Version '+esc(DATA.channel==='beta'?'bêta':'stable')+' · format des données v'+DATA_VERSION+'</div></div>';
+    '<button class="btn sec" onclick="signOut()">Se déconnecter</button><div class="hint" style="margin-top:10px">'+LEGAL_LINKS+'</div><div class="hint" style="margin-top:8px">Version '+esc(DATA.channel==='beta'?'bêta':'stable')+' · format des données v'+DATA_VERSION+' · lecteur '+esc((window.GRID&&GRID.VERSION)||'ancien')+'</div></div>';
   h+='<div class="card hint">Saisie des durées : 1:30 · 1h30 · 130 · 1,5 · 90m. Les heures de bloc sont en UTC ; le total se calcule tout seul (passage de minuit géré).</div>';
   $('app').innerHTML=h;
   document.querySelectorAll('[data-seg="th"] button').forEach(function(b){ b.addEventListener('click', function(){
@@ -1207,7 +1207,7 @@ async function readPageFree(img, src){
     setStatus('Écriture difficile → lecture par Google Cloud Vision…');
     var v=await visionWords(img);
     var t=await tryWords('Cloud Vision', v.words, v.W, v.H);
-    DIAG.push({file:IMP.curFile, page:IMP.curPage, W:v.W, H:v.H, words:v.words, tpl:t.g.tpl, anchors:t.g.anchors, rows:t.g.ex.rows.length, why:t.g.why||''});
+    DIAG.push({file:IMP.curFile, page:IMP.curPage, W:v.W, H:v.H, words:v.words, tpl:t.g.tpl, anchors:t.g.anchors, rows:t.g.ex.rows.length, why:t.g.why||'', v:GRID.VERSION||'ancien'});
     tries.push(t);
     best=tries.slice().sort(function(a,b){ return b.score-a.score; })[0];
   }
@@ -1223,7 +1223,7 @@ async function readPageFree(img, src){
     var far=tries.slice().sort(function(a,b){ return ((b.g.ex&&b.g.ex.rows.length)||0)+(b.g.anchors||0)/100-((a.g.ex&&a.g.ex.rows.length)||0)-(a.g.anchors||0)/100; })[0]||best;
     var why=((far&&far.g.why)||'rien de lisible')+(far&&far.label?' ['+far.label+(far.g.anchors?', '+far.g.anchors+' en-têtes':'')+(far.g.ex&&far.g.ex.rows?', '+far.g.ex.rows.length+' lignes':'')+']':'');
     /* erreur (et non « ignorée ») : la page pourra être relue plus tard, par exemple une fois le relais installé */
-    throw new Error('page non lue : '+why+(RELAY?'':' (pour le manuscrit, installe le relais Cloud Vision)')+'. Astuce : photographie la double page entière, en-têtes compris, bien à plat.');
+    throw new Error('page non lue : '+why+(RELAY?'':' (pour le manuscrit, installe le relais Cloud Vision)')+'. Astuce : photographie la double page entière, en-têtes compris, bien à plat. (lecteur '+(window.GRID&&GRID.VERSION||'ancien')+')');
   }
   best.g.ex.comment=(best.g.ex.comment||'')+' · '+best.label;
   return {ex:best.g.ex, passes:tries.length, chk:best.chk};

@@ -265,11 +265,11 @@ var GRID = (function () {
     var s = fixDigits(cell).replace(/\s+/g, ' ').trim();
     if (!s || /^[-–—.]+$/.test(s)) return '';
     var m;
-    if ((m = s.match(/^(\d{1,3})\s*[:hH.,' ]\s*(\d{2})$/)) && Number(m[2]) < 60) return Number(m[1]) + ':' + m[2];
+    if ((m = s.match(/^(\d{1,3})\s*[:hH.,'"°’´` ]\s*(\d{2})$/)) && Number(m[2]) < 60) return Number(m[1]) + ':' + m[2];
     if ((m = s.match(/^(\d{1,2})(\d{2})$/)) && Number(m[2]) < 60 && Number(m[1]) <= maxH) return Number(m[1]) + ':' + m[2];
     if ((m = s.match(/^(\d{1,2})\s*[hH]$/)) || (m = s.match(/^(\d)$/))) return Number(m[1]) + ':00';
     if ((m = s.match(/^(\d{1,2})[.,](\d)$/))) return Number(m[1]) + ':' + String(Math.round(Number('0.' + m[2]) * 60)).padStart(2, '0');
-    if ((m = s.match(/^:?(\d{2})$/)) && Number(m[1]) < 60) return '0:' + m[1];
+    if ((m = s.match(/^[:'"°’´`]?\s*(\d{2})$/)) && Number(m[1]) < 60) return '0:' + m[1];
     return '?' + s;
   }
   function tod(cell) {
@@ -279,14 +279,16 @@ var GRID = (function () {
     return '';
   }
   function int(cell) {
-    var s = fixDigits(cell).replace(/\s+/g, '');
+    var s = fixDigits(String(cell).replace(/[.,'"`°:;]/g, ' ')).replace(/\s+/g, '');
+    if (/^[hHLTtJj\/\\]$/.test(s)) s = '1';   /* un « 1 » manuscrit lu comme une lettre */
     if (!s || /^[-–—.]+$/.test(s)) return '';
     var m = s.match(/^(\d{1,3})$/); return m ? String(Number(m[1])) : '';
   }
   function dateCell(cell, ctx) {
     if (/[A-Za-zÀ-ÿ]{3,}/.test(String(cell))) return { date: '', raw: cell, ys: 'unknown' };
     var s = fixDigits(String(cell).replace(/[iıíj]/g, '1')).replace(/\s+/g, '').replace(/[^0-9\/.\-]/g, ''), m;
-    if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/))) {
+    if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/)) && (Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[1]) < 1 || Number(m[1]) > 31)) return { date: '', raw: cell, ys: 'unknown' };
+    if (m) {
       var y = m[3].length === 2 ? (Number(m[3]) > 50 ? '19' : '20') + m[3] : m[3];
       return { date: y + '-' + pad(m[2]) + '-' + pad(m[1]), raw: cell, ys: 'written' };
     }
@@ -390,7 +392,7 @@ var GRID = (function () {
       });
       /* largeur de la première/dernière colonne : moitié de l'écart moyen (évite d'aspirer la bande de la page voisine) */
       var gap = cols.length > 1 ? (cols[cols.length - 1].X - cols[0].X) / (cols.length - 1) : W * 0.05;
-      cols[0].L = Math.max(cols[0].L, cols[0].X - gap * 0.75);
+      cols[0].L = cols[0].c.kind === 'date' ? Math.min(cols[0].L, cols[0].X - gap * 1.2) : Math.max(cols[0].L, cols[0].X - gap * 0.75);   /* une date écrite dans la marge reste une date */
       var last = cols[cols.length - 1]; if (last.c.kind !== 'text') last.R = Math.min(last.R, last.X + gap * 0.75);
       else last.R = last.X + gap * 2.5;
       var xL = cols[0].L, xR = last.R;
@@ -413,7 +415,13 @@ var GRID = (function () {
       var yEnd = forcedEnd || (foot ? foot.Y0 - 2 : H);
       pgFoot[p] = !!foot;
       /* dérive des colonnes vers le bas de la page (perspective, page bombée) : x = X + (b0 + b1·(X − xc))·(y − y0) */
-      var wide = ws.filter(function (w) { return w.X >= xL - gap && w.X <= xR + gap && w.Y > yLine(w) + 1 && w.Y < yEnd; });
+      /* pli central : un mot de l'autre page ne doit jamais tomber dans celle-ci (ex. DURÉE lue comme NUIT) */
+      var gut = p ? -1e9 : 1e9, ofit = best.fits[1 - p];
+      if (ofit && ofit.n >= 2) {
+        var oX = tpl.cols.filter(function (c) { return c.p === 1 - p && c.kind !== 'anchor'; }).map(function (c) { return colX(ofit, c.x); });
+        if (oX.length) { var near = p ? Math.max.apply(null, oX) : Math.min.apply(null, oX), mine = p ? cols[0].X : last.X; if (p ? near < mine : near > mine) gut = (near + mine) / 2; }
+      }
+      var wide = ws.filter(function (w) { return w.X >= xL - gap && w.X <= xR + gap && w.Y > yLine(w) + 1 && w.Y < yEnd && (p ? w.X > gut : w.X < gut); });
       var shiftAt = function (X, y, d) { return (d.b0 + d.b1 * (X - xc)) * (y - y0); };
       var colAt = function (w, d) {
         var Xs = cols.map(function (o) { return o.X + shiftAt(o.X, w.Y, d); });
@@ -433,13 +441,23 @@ var GRID = (function () {
         drift = bestD.d;
       }
       var hMed = median(wide.map(function (w) { return w.h; })) || 10;
-      var data = wide.filter(function (w) { return !!colAt(w, drift) && !(w.h < hMed * 0.42 && /^\d{1,2}$/.test(w.t)); });
+      if (opt.debug) console.log('hMed', hMed);
+      var data = wide.filter(function (w) { return !!colAt(w, drift) && !(w.h < hMed * 0.42 && /^\d{1,2}$/.test(w.t) && w.Y < yLine(w) + hMed * 1.5); });
       var rm = rowModel(data, y0, yEnd, fixPh, { t0: t0, xc: xc, W: W });
       var rows = {};
       if (rm) data.forEach(function (w) {
         var r = rowOf(rm, w); if (r < 0) return;
         var a = colAt(w, drift), col = a && a.o;
         if (!col) return;
+        /* « 13 » à cheval sur ATTERRISSAGES et A.M.V. : deux chiffres collés par la lecture → on les sépare */
+        if (col.c.kind === 'int' && /^\d{2}$/.test(w.t)) {
+          var aL = colAt({ X: w.x0 + 4, Y: w.Y }, drift), aR = colAt({ X: w.x1 - 4, Y: w.Y }, drift);
+          if (aL && aR && aL.o !== aR.o && aL.o.c.kind === 'int' && aR.o.c.kind === 'int') {
+            var R0 = (rows[r] = rows[r] || { cells: {}, ws: [] });
+            [[aL.o, w.t.charAt(0), w.x0], [aR.o, w.t.charAt(1), w.x1]].forEach(function (q) { var w2 = Object.create(w); w2.t = q[1]; w2.X = q[2]; R0.ws.push(w2); (R0.cells[q[0].c.k] = R0.cells[q[0].c.k] || []).push(w2); });
+            return;
+          }
+        }
         (rows[r] = rows[r] || { cells: {}, ws: [] }).ws.push(w);
         (rows[r].cells[col.c.k] = rows[r].cells[col.c.k] || []).push(w);
       });
@@ -479,6 +497,7 @@ var GRID = (function () {
         });
       });
       if (!allw.length) return;
+      if (opt.debug) console.log('row', r, JSON.stringify(cells));
       var o = buildRow(tpl, cells, ctx, r + 1);
       if (!o) return;
       var cs = allw.map(function (w) { return w.c; });
@@ -509,8 +528,59 @@ var GRID = (function () {
         else if (pv) { r.date = pv; r.yearSource = 'page'; r.uncertainFields.push('date (déduite)'); }
       });
     }
-    rowsOut.forEach(function (r, i) { r.line = i + 1; });
+    if (tpl.id !== 'mil') rowsOut.forEach(function (r, i) {
+      if (r.date) return;
+      var nums = String(r.dateRaw || '').match(/\d+/g) || [], pv = null;
+      for (var j = i - 1; j >= 0 && !pv; j--) if (rowsOut[j].date) pv = rowsOut[j].date;
+      for (j = i + 1; j < rowsOut.length && !pv; j++) if (rowsOut[j].date) pv = rowsOut[j].date;
+      if (!pv || nums.length < 2) return;
+      var dd = Number(nums[0]), mo = Number(nums[1]), yy = nums[2] ? Number(nums[2].slice(-2)) + 2000 : Number(pv.slice(0, 4));
+      if (mo < 1 || mo > 12) mo = Number(pv.slice(5, 7));
+      if (dd < 1 || dd > 31) return;
+      r.date = yy + '-' + pad(mo) + '-' + pad(dd); r.yearSource = 'page';
+      r.uncertainFields = r.uncertainFields.filter(function (f) { return f !== 'date'; }); r.uncertainFields.push('date (déduite)');
+    });
+    var mnT = function (t) { var x = String(t || '').match(/^(\d+):(\d{2})$/); return x ? Number(x[1]) * 60 + Number(x[2]) : 0; };
+    var hmT = function (v) { return Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0'); };
+    var timeFlag = function (f) { return /^(dayTime|totalTime|nightTime)/.test(f); };
+    if (tpl.id === 'mil') {
+      /* NUIT écrite un peu haut : rangée dans la ligne voisine. Les deux DURÉES lues remettent chaque heure à sa place. */
+      rowsOut.forEach(function (r, i) {
+        if (!r.nightTime || !r._rt || r.dayTime !== r._rt) return;
+        [i - 1, i + 1].some(function (j) {
+          var q = rowsOut[j]; if (!q || q.nightTime || !q._rt) return false;
+          var dq = /repris de la DURÉE/.test(q.uncertainFields.join('|')) ? 0 : mnT(q.dayTime), nq = mnT(q._rt) - dq, nr = mnT(r.nightTime);
+          if (nq <= 0 || (nq !== nr && !(nr < 60 && nq % 60 === nr))) return false;
+          q.nightTime = hmT(nq); q.dayTime = dq ? q.dayTime : ''; q.totalTime = q._rt; if (!q.dayTime) delete q.dayTime;
+          q.uncertainFields = q.uncertainFields.filter(function (f) { return !timeFlag(f); });
+          r.nightTime = ''; delete r.nightTime; r.totalTime = r._rt; r.uncertainFields = r.uncertainFields.filter(function (f) { return !timeFlag(f); });
+          return true;
+        });
+      });
+    }
     var printed = {}; pages.forEach(function (pg) { if (pg && pg.printed.pageTotalTime) printed = pg.printed; });
+    /* contrôle par le total imprimé de la page : si la somme tombe juste, chaque durée est confirmée */
+    if (printed.pageTotalTime && rowsOut.length >= 2) {
+      var sumT = function () { return rowsOut.reduce(function (a, r) { return a + mnT(r.totalTime); }, 0); };
+      var diff = mnT(printed.pageTotalTime) - sumT();
+      if (diff && Math.abs(diff) < 60) {
+        /* une seule ligne a deux lectures qui se contredisent ; la valeur qui ferme le total est-elle à un chiffre près de chacune ? */
+        var oneOff = function (a, b) { a = String(a).replace(':', ''); b = String(b).replace(':', ''); return a.length === b.length && a.split('').filter(function (ch, ix) { return ch !== b.charAt(ix); }).length <= 1; };
+        var fixes = [];
+        rowsOut.forEach(function (r) {
+          if (!r._alt) return; var nv = mnT(r.totalTime) + diff; if (nv <= 0) return;
+          if (r._alt.every(function (a) { return oneOff(hmT(nv), a); })) fixes.push([r, nv]);
+        });
+        if (fixes.length === 1) { var u = fixes[0][0], nv = fixes[0][1]; u.dayTime = hmT(nv - mnT(u.nightTime)); u.totalTime = hmT(nv); if (u.dayTime === '0:00') delete u.dayTime; diff = 0; }
+      }
+      if (!diff) rowsOut.forEach(function (r) {
+        var n0 = r.uncertainFields.length;
+        r.uncertainFields = r.uncertainFields.filter(function (f) { return !timeFlag(f); });
+        r.confidence = Math.min(1, Math.round(((r.confidence || 0.7) + 0.08 * (n0 - r.uncertainFields.length) + 0.05) * 100) / 100);
+        r.totalConfirmed = true;
+      });
+    }
+    rowsOut.forEach(function (r, i) { r.line = i + 1; delete r._rt; delete r._alt; });
     if (!rowsOut.length && ws.some(function (w) { return /^(BILAN|TOTAL|TOTAUX|REPORT)$/.test(key(w.t)); }))
       return { ok: false, recap: true, why: 'page sans vol (seulement le bilan / total du mois)', tpl: tpl.id, anchors: best.found,
         ex: { isLogbookPage: false, rows: [], comment: 'page sans vol : seulement le bilan / total du mois' } };
@@ -552,13 +622,37 @@ var GRID = (function () {
       o.picName = o.picName.replace(/^(CHE|CLE|CNF|ONE|CE|COLE)\b/, 'CNE').replace(/^T\b/, 'LTT').replace(/^\.\s*/, '');
       var tr = typeReg(c.typeReg || ''); o.aircraftType = tr.type; o.registration = tr.reg;
       if (c.dayTime && dur(c.dayTime).charAt(0) === '?') {
+        /* le numéro d'avion déborde dans JOUR (« 88 KV 1 10 », « 1210 " 20 », « 129-1 " 15 ») : la DURÉE lue départage */
+        var rt0 = c.total ? dur(c.total) : '', cand = [];
         var mj = norm(c.dayTime).match(/^\s*(\d{1,4}(?:[\s\-][A-Z]{1,3})?)\s+(\d.*)$/);
-        if (mj && dur(mj[2]).charAt(0) !== '?') { if (!o.registration) o.registration = mj[1].replace(/\s+/g, '-'); c.dayTime = mj[2]; }
+        if (mj && dur(mj[2]).charAt(0) !== '?') cand.push([mj[1].replace(/\s+/g, '-'), mj[2]]);
+        var mk = norm(c.dayTime).match(/^\s*(\d{2,5})[\s\-]*(.*)$/);
+        var isMin = function (q) { return /^\s*[:'"°’´`]?\s*\d{2}\s*$/.test(q[1]); };
+        if (mk && rt0) for (var k2 = 0; k2 <= 2; k2++) { var rg = k2 ? mk[1].slice(0, -k2) : mk[1], rs = ((k2 ? mk[1].slice(-k2) + ' ' : '') + mk[2]).trim(); if (rg && rs && dur(rs) === rt0) cand.push([rg, rs]); }
+        var pick = cand.filter(function (q) { return dur(q[1]) === rt0 && !isMin(q); })[0] || cand.filter(function (q) { return dur(q[1]) === rt0; })[0] || (mj && cand[0] && cand[0][1] === mj[2] && !isMin(cand[0]) ? cand[0] : null);
+        if (pick) { if (!o.registration) o.registration = pick[0]; c.dayTime = pick[1]; }
       }
       var ad = norm((c.coef || '') + ' ' + (c.obs || '')).match(/\b([A-Z]{4})\s*\/\s*([A-Z]{4})\b/);
       if (ad) { o.depPlace = ad[1]; o.arrPlace = ad[2]; c.obs = norm(c.obs || '').replace(/\b[A-Z]{4}\s*\/\s*[A-Z]{4}\b/, '').replace(/^\s*\/\s*[A-Z]{4}\b/, '').replace(/\b[A-Z]{4}\s*\/\s*$/, '').replace(/^[\s\/]+|[\s\/]+$/g, '').trim(); if (!c.obs) delete c.obs; }
       D('dayTime', 'dayTime'); D('simInst', 'simulatedInstrumentTime'); D('actInst', 'actualInstrumentTime'); D('night', 'nightTime'); D('total', 'totalTime');
-      var minOnly = function (k) { return c[k] && /^\s*[:'"]?\s*\d{2}\s*$/.test(fixDigits(c[k])); };
+      var minOnly = function (k) { return c[k] && /^\s*[:'"°’´`]?\s*\d{2}\s*$/.test(fixDigits(c[k])); };
+      var mn = function (t) { var x = String(t || '').match(/^(\d+):(\d{2})$/); return x ? Number(x[1]) * 60 + Number(x[2]) : 0; };
+      var hm = function (v) { return v > 0 ? Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0') : ''; };
+      /* traces parasites (« 0001 » : encre de la page d'en face) */
+      ['dayTime', 'nightTime', 'simulatedInstrumentTime', 'actualInstrumentTime'].forEach(function (f) { if (o[f] && mn(o[f]) < 5) { o[f] = ''; } });
+      if (o.totalTime && !minOnly('total')) o._rt = o.totalTime;
+      /* numéro d'avion collé aux heures (« n°121 0"20 » lu « 1210 " 20 ») : la durée de la page droite tranche */
+      if (o._rt && minOnly('dayTime') && !o.nightTime) {
+        var tail = (norm(c.typeReg || '').match(/(\d+)\s*$/) || [])[1] || '';
+        for (var kk = 1; kk <= 2 && tail.length > kk; kk++) if (Number(tail.slice(-kk)) + ':' + o.dayTime.split(':')[1] === o._rt) { o.registration = tail.slice(0, -kk); o.dayTime = o._rt; break; }
+      }
+      /* chiffre des heures perdu à gauche (exposant seul lu) : minutes identiques à la DURÉE → heures de la DURÉE */
+      if (o._rt && !minOnly('total')) {
+        if (minOnly('night') && o.nightTime && mn(o._rt) > mn(o.dayTime) && (mn(o._rt) - mn(o.dayTime)) % 60 === mn(o.nightTime) % 60 && mn(o.dayTime) % 60 === 0 || (minOnly('night') && !o.dayTime && o.nightTime && o.nightTime.split(':')[1] === o._rt.split(':')[1])) o.nightTime = hm(mn(o._rt) - mn(o.dayTime));
+        else if (minOnly('dayTime') && o.dayTime && o.dayTime.split(':')[1] === hm(mn(o._rt) - mn(o.nightTime)).split(':')[1]) o.dayTime = hm(mn(o._rt) - mn(o.nightTime));
+      }
+      /* JOUR illisible mais DURÉE lue et pas de NUIT : le vol est de jour */
+      if (!o.dayTime && !o.nightTime && o._rt && c.dayTime) { o.dayTime = o._rt; o.uncertainFields = o.uncertainFields.filter(function (f) { return f !== 'dayTime'; }); o.uncertainFields.push('dayTime (repris de la DURÉE)'); }
       if (o.actualInstrumentTime) o.ifrTime = o.actualInstrumentTime;
       if (c.ldg) { o.landingsDay = int(c.ldg); if (!o.landingsDay) bad('landingsDay', 0.05); }
       var rem = [];
@@ -573,9 +667,18 @@ var GRID = (function () {
         else if (o.totalTime !== jn) {
           var mm = function (t) { return String(t).split(':')[1]; };
           if (mm(o.totalTime) === mm(jn)) o.totalTime = jn;                                    /* heure perdue sur la page droite */
-          else if (minOnly('total') && !minOnly('dayTime')) { o.totalTime = jn.split(':')[0] + ':' + mm(o.totalTime); o.uncertainFields.push('totalTime (heures de JOUR, minutes de DURÉE)'); o._pen += 0.1; }
-          else { o.uncertainFields.push('totalTime (' + o.totalTime + ' lu ≠ jour + nuit ' + jn + ')'); o._pen += 0.15; o.totalTime = jn; }
+          else if (minOnly('total') && !minOnly('dayTime')) { o._alt = [jn]; o.totalTime = jn.split(':')[0] + ':' + mm(o.totalTime); o._alt.push(o.totalTime); o.uncertainFields.push('totalTime (heures de JOUR, minutes de DURÉE)'); o._pen += 0.1; }
+          else { o.uncertainFields.push('totalTime (' + o.totalTime + ' lu ≠ jour + nuit ' + jn + ')'); o._pen += 0.15; o._alt = [o.totalTime, jn]; o.totalTime = jn; }
         }
+      }
+      /* VSV (capote + nuages) ne peut pas dépasser la durée : « 0³⁰ » lu « 130 » */
+      if (o.totalTime && mn(o.simulatedInstrumentTime) + mn(o.actualInstrumentTime) > mn(o.totalTime)) {
+        ['actualInstrumentTime', 'simulatedInstrumentTime'].some(function (f) {
+          var v = mn(o[f]); if (v >= 60 && mn(o.simulatedInstrumentTime) + mn(o.actualInstrumentTime) - 60 <= mn(o.totalTime) && /^1:/.test(o[f])) { o[f] = hm(v - 60).replace(/^$/, ''); if (!o[f]) o[f] = '0:' + String(v - 60).padStart(2, '0'); return true; }
+        });
+        if (mn(o.simulatedInstrumentTime) + mn(o.actualInstrumentTime) > mn(o.totalTime)) bad('VSV > durée', 0.1);
+        o.ifrTime = o.actualInstrumentTime || '';
+        if (!o.ifrTime) delete o.ifrTime;
       }
       if (o.totalTime && !o.landingsDay && !o.landingsNight && !c.ldg) { o.landingsDay = '1'; }
       if (minOnly('dayTime') && (!c.total || minOnly('total'))) { o.uncertainFields.push('totalTime (chiffre des heures illisible)'); o._pen += 0.2; }
@@ -592,7 +695,8 @@ var GRID = (function () {
       ['se', 'me', 'mp'].forEach(function (k) { if (c[k]) { var v = dur(c[k]); if (v.charAt(0) !== '?') { o['_' + k] = v; } else bad(k, 0.1); } });
       o.category = o._mp ? 'MP' : o._me ? 'ME' : o._se ? 'SE' : '';
       D('total', 'totalTime');
-      if (!o.totalTime) { var alt = o._mp || o._me || o._se; if (alt) { o.totalTime = alt; o.uncertainFields.push('totalTime (colonne mono/multi)'); } }
+      if (o.totalTime === '0:00') { o.totalTime = ''; bad('totalTime', 0.1); }
+      if (!o.totalTime) { var alt = [o._mp, o._me, o._se].filter(function (v) { return v && v !== '0:00' && Number(v.split(':')[0]) <= 14; })[0]; if (alt) { o.totalTime = alt; o.uncertainFields.push('totalTime (colonne mono/multi)'); } }
       delete o._se; delete o._me; delete o._mp;
       if (c.ldgDay) o.landingsDay = int(c.ldgDay);
       if (c.ldgNight) o.landingsNight = int(c.ldgNight);
@@ -600,7 +704,8 @@ var GRID = (function () {
       D('xc', 'crossCountryTime'); D('simInst', 'simulatedInstrumentTime');
       if (c.app) { var am = norm(c.app).match(/^(\d+)\s*(.*)$/); if (am) { o.approaches = am[1]; o.approachType = am[2]; } else o.approachType = norm(c.app); }
       if (c.drops) o.drops = int(c.drops);
-      if (c.fsTime || c.fsType) {
+      /* séance simulateur : seulement si une durée ou une date se lit vraiment (pas les mots de l'en-tête) */
+      if ((c.fsTime && dur(c.fsTime).charAt(0) !== '?' && dur(c.fsTime)) || (c.fsDate && dateCell(c.fsDate, ctx).date)) {
         var st = dur(c.fsTime || ''); o.isSimulator = true; o.simulatorType = norm(c.fsType || ''); o.simulatorTime = st.charAt(0) === '?' ? '' : st;
         if (!o.date && c.fsDate) { var d2 = dateCell(c.fsDate, ctx); o.date = d2.date; o.dateRaw = c.fsDate; o.yearSource = d2.ys;
           if (o.date) { o.uncertainFields = o.uncertainFields.filter(function (f) { return f !== 'date'; }); o._pen = Math.max(0, o._pen - 0.3); } }
@@ -659,6 +764,6 @@ var GRID = (function () {
     });
   }
 
-  return { read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
+  return { VERSION: '5 déc. C', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
 })();
 if (typeof module !== 'undefined') module.exports = GRID;
