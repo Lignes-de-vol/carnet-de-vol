@@ -28,7 +28,8 @@ header{background:var(--leather);color:var(--gold);padding:calc(10px + env(safe-
   box-shadow:0 2px 0 var(--gold) inset, 0 2px 8px rgba(0,0,0,.25)}
 header .t{font-weight:800;letter-spacing:2px;font-size:15px;display:flex;align-items:center;gap:8px}
 header .t{padding-right:40px}
-@media (max-width:430px){ header .t>span:last-child{display:none} header{padding-right:104px!important} header .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:1px;padding-right:0!important} header .t img{height:14px!important} .hplus{right:52px;width:42px;height:42px;padding:0!important;justify-content:center;border-radius:50%!important;top:calc(8px + env(safe-area-inset-top))!important} .hplus b{display:none} .hplus span{font-size:30px!important;line-height:30px!important} }
+@media (max-width:430px){ header .t>span:last-child{display:none} header{padding-right:104px!important} header .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.2px;font-size:13px!important;padding-right:0!important} header .t img{height:14px!important} .hplus{right:42px;font-size:13px!important;padding:4px 10px 4px 4px!important;gap:5px!important} .hplus .ic{width:30px!important;height:30px!important} header{padding-right:196px!important;padding-left:12px!important} .gear{right:4px!important} header .t{gap:5px!important} }
+@media (max-width:350px){ .hplus b{display:none} .hplus{padding:4px!important} header{padding-right:100px!important} }
 header .s{color:#c9d6e6;font-size:12px;margin-top:2px}
 main{padding:12px;max-width:720px;margin:0 auto}
 .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
@@ -98,8 +99,9 @@ nav .plus{width:58px;height:58px;border-radius:50%;background:var(--gold);color:
 .gbtn b{font-size:19px;color:#4285f4}
 .rep input{min-height:36px;padding:6px;font-size:14px}
 .rep td{padding:2px}
-.hplus{position:absolute;right:56px;top:calc(9px + env(safe-area-inset-top));background:var(--gold);color:var(--leather);border:0;border-radius:22px;font:inherit;font-weight:800;font-size:15px;padding:6px 14px 6px 10px;display:flex;align-items:center;gap:4px;box-shadow:0 2px 6px rgba(0,0,0,.3);cursor:pointer}
-.hplus span{font-size:24px;line-height:20px;font-weight:400}
+.hplus{position:absolute;right:56px;top:calc(7px + env(safe-area-inset-top));background:linear-gradient(180deg,#f3d27c,var(--gold) 55%,#c4952f);color:var(--leather);border:1px solid rgba(255,235,180,.7);border-radius:26px;font:inherit;font-weight:800;font-size:15px;padding:5px 16px 5px 5px;display:flex;align-items:center;gap:8px;box-shadow:0 3px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.5);cursor:pointer;white-space:nowrap;letter-spacing:.2px}
+.hplus:active{transform:translateY(1px);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.hplus .ic{width:34px;height:34px;flex:none;display:block}
 .gear{position:absolute;right:12px;top:calc(8px + env(safe-area-inset-top));background:none;border:0;color:var(--gold);font-size:24px;padding:6px}
 header{position:sticky;padding-right:150px}
 header .s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -184,7 +186,7 @@ nav button{position:relative}
 <div id="demo" class="demo hidden">Mode démo (identifiant Google non configuré dans config.js) : données stockées dans ce navigateur seulement</div>
 <div id="betaBar" class="demo hidden" style="background:#a8322a;color:#fff">VERSION BÊTA — tu travailles sur une copie de ton carnet (dossier « Carnet de vol (bêta) »)</div>
 <div id="reauth" class="reauth hidden"><div class="card" style="max-width:360px;margin:30vh auto 0;text-align:center"><b>Connexion Google expirée</b><div class="hint" style="margin:8px 0 14px">Par sécurité, Google demande de te reconnecter environ toutes les heures.</div><button class="btn" id="reauthBtn">Se reconnecter</button></div></div>
-<header><div class="t"><img src="logo-amber.png" alt="" style="height:20px;width:auto;vertical-align:middle"> <span id="brand">CARNET DE VOL</span><span style="font-weight:400;letter-spacing:1px;color:#c9d6e6">· PILOT LOGBOOK</span></div><div class="s" id="hsub">Chargement…</div><button class="hplus" onclick="openForm(null)" aria-label="Ajouter un vol"><span>+</span><b>Vol</b></button><button class="gear" onclick="show('settings')" aria-label="Réglages">⚙</button></header>
+<header><div class="t"><img src="logo-amber.png" alt="" style="height:20px;width:auto;vertical-align:middle"> <span id="brand">CARNET DE VOL</span><span style="font-weight:400;letter-spacing:1px;color:#c9d6e6">· PILOT LOGBOOK</span></div><div class="s" id="hsub">Chargement…</div><button class="hplus" onclick="openForm(null)" aria-label="Ajouter un vol"><svg class="ic" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#1d2a3a" stroke="#f3d27c" stroke-width="1.5"/><path d="M20 7.5c1.1 0 1.8 1 1.8 2.2v6.8l9.2 5.4v2.6l-9.2-2.7v6l2.6 2v2l-4.4-1.2-4.4 1.2v-2l2.6-2v-6l-9.2 2.7v-2.6l9.2-5.4V9.7c0-1.2.7-2.2 1.8-2.2z" fill="#f3d27c"/><circle cx="30.5" cy="10" r="7" fill="#2e9b5c" stroke="#fff" stroke-width="1.6"/><path d="M30.5 6.4v7.2M26.9 10h7.2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg><b>Ajouter un vol</b></button><button class="gear" onclick="show('settings')" aria-label="Réglages">⚙</button></header>
 <main id="app"><div class="loading">Chargement du carnet…</div></main>
 <nav>
   <button data-v="home" class="on"><span class="i">◎</span>Accueil</button>
