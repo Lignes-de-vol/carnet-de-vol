@@ -320,6 +320,26 @@ var SERVER = {
     });
     return persist().then(publicData);
   },
+  /* Relit les lignes « à vérifier » avec les règles actuelles : bilans retirés, doutes de rangement (« lecture incertaine »)
+     ignorés, doublons du carnet écartés ; le reste (vrais doutes) reste à vérifier. */
+  reanalyzeReview: function () {
+    var now = nowIso(), keep = [], st = { valid: 0, bilan: 0, dup: 0, keep: 0 };
+    var key = function (f) { return [f.date, normType_(f.type), String(f.reg || '').toUpperCase(), Number(f.total) || 0].join('|'); };
+    var have = {}; STORE.flights.forEach(function (f) { have[key(f)] = 1; });
+    STORE.review.forEach(function (r) {
+      if (r.type) r.type = normType_(r.type);
+      if (isSummaryRow_(r, r) || (r.kind !== 'SIM' && !r.type && !r.reg) || /TOTAL DU MOIS|BILAN/i.test(r.doubts || '')) { st.bilan++; tomb('review', r.id); return; }
+      if (have[key(r)]) { st.dup++; tomb('review', r.id); return; }
+      var rest = String(r.doubts || '').split(/\s*;\s*/).filter(function (t) { return t && !/^lecture incertaine/i.test(t); });
+      var okDate = /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') && r.date.indexOf('0000') !== 0;
+      if (!rest.length && okDate && Number(r.total) > 0) {
+        r.updated = now; r.doubts = ''; r.conf = Math.max(Number(r.conf) || 0, 0.9); tomb('review', r.id); STORE.flights.push(r); have[key(r)] = 1; st.valid++; return;
+      }
+      r.doubts = rest.join(' ; '); keep.push(r); st.keep++;
+    });
+    STORE.review = keep;
+    return persist().then(publicData).then(function (dd) { dd.reanalyze = st; return dd; });
+  },
   rejectReview: function (ids) {
     /* les pages dont on rejette des lignes pourront être relues (sinon un nouvel import les sauterait comme « déjà lues ») */
     var imgs = {};
