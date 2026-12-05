@@ -15,6 +15,7 @@
 <script src="drive.js"></script>
 <script src="hdv.js"></script>
 <script src="grid.js"></script>
+<script src="docreader.js"></script>
 <style>
 :root{
   --leather:#13233d; --leather2:#1d3354; --gold:#e2a052; --gold2:#f6d8b0;
@@ -180,6 +181,8 @@ nav button{position:relative}
 #zoomov .zst{flex:1;overflow:hidden;position:relative;touch-action:none;cursor:grab}
 #zoomov .zst canvas{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none}
 #zoomov .zhint{font-size:12px;opacity:.7;text-align:center;padding:0 8px}
+.autof{border-color:var(--gold)!important;background:#fff8e6!important}
+.autotag{font-size:11px;color:#8a6410;font-weight:700;margin-left:6px}
 </style>
 </head>
 <body>
@@ -1676,7 +1679,7 @@ function renderDocs(){
 function openDoc(id){
   var d=id?(DATA.documents||[]).filter(function(x){ return x.id===id; })[0]:null;
   DOCEDIT=d?JSON.parse(JSON.stringify(d)):{id:'',cat:'licence',title:'',number:'',issued:'',expiry:'',holder:'',notes:'',files:'[]'};
-  DOCUP=[]; DOCRM=[];
+  DOCUP=[]; DOCRM=[]; DOCAUTO=[];
   VIEW='docform'; window.scrollTo(0,0); render();
 }
 function renderDocForm(){
@@ -1688,7 +1691,7 @@ function renderDocForm(){
     DOCUP.map(function(u,i){ return '<div class="th new"><img src="'+(u.preview||'')+'" alt=""><span>'+(u.preview?'':'PDF')+'</span><button onclick="rmDocUp('+i+')">✕</button></div>'; }).join('')+
     '</div><div class="pick" style="justify-content:flex-start"><label>📄 Ajouter un fichier<input type="file" id="docFile" multiple accept="image/*,application/pdf,.pdf,.heic,.heif"></label>'+
     (iOS?'<label>📸 Photographier<input type="file" id="docCam" accept="image/*" capture="environment"></label>':'')+'</div>'+
-    (DOCUP.length&&AI_ON&&(DATA.settings.hasKey||!IS_GAS)?'<button type="button" class="btn sec" style="margin-top:10px" id="docRead" onclick="readDocAI()">🔍 Lire automatiquement le document</button>':'')+
+    (DOCUP.length?'<button type="button" class="btn sec" style="margin-top:10px" id="docRead" onclick="readDocNative(true)">🔍 Lire automatiquement le document</button>':'')+
     '<div id="docAiMsg" class="hint"></div>'+
     '<label class="f">Catégorie</label><select id="d-cat">'+DOC_CATS.map(function(c){ return '<option value="'+c[0]+'"'+(c[0]===d.cat?' selected':'')+'>'+c[1]+' '+esc(c[2])+'</option>'; }).join('')+'</select>'+
     '<label class="f">Nom du document</label><input id="d-title" list="dl-doc" value="'+esc(d.title)+'" placeholder="Touche pour choisir : ATPL, classe 1, SEP, IR…" oninput="var c=docCatOf(this.value); if(c) $(\'d-cat\').value=c;">'+
@@ -1704,6 +1707,7 @@ function renderDocForm(){
     (d.id?'<button class="btn del" onclick="delDoc()">Supprimer ce document et ses fichiers</button>':'');
   $('app').innerHTML=h;
   ['docFile','docCam'].forEach(function(id){ var el=$(id); if (el) el.addEventListener('change', function(){ addDocFiles(el.files); el.value=''; }); });
+  DOCAUTO.forEach(function(k){ var el=$('d-'+k); if (!el) return; el.classList.add('autof'); el.addEventListener('input', function(){ el.classList.remove('autof'); }, {once:true}); });
   document.querySelectorAll('img[data-fid]').forEach(function(im){
     var fid=im.getAttribute('data-fid');
     if (THUMBS[fid]!==undefined){ if (THUMBS[fid]) im.src=THUMBS[fid]; return; }
@@ -1752,11 +1756,61 @@ async function addDocFiles(list){
   }
   renderDocForm();
   var empty=!DOCEDIT.title && !DOCEDIT.expiry && !DOCEDIT.number;
-  if (empty && DOCUP.length && AI_ON && (DATA.settings.hasKey||!IS_GAS)) readDocAI();
+  if (empty && DOCUP.length) readDocNative(false);
 }
 function rmDocUp(i){ keepDocFields(); DOCUP.splice(i,1); renderDocForm(); }
 function rmDocFile(fid){ if (!confirm('Retirer ce fichier ? Il sera mis à la corbeille de ton Drive à l\'enregistrement.')) return; keepDocFields(); DOCRM.push(fid); renderDocForm(); }
 
+/* Lecteur natif des documents : texte exact du PDF, sinon lecture de l'image (Cloud Vision gratuit si le relais
+   est configuré, sinon l'outil intégré) ; DOCREAD reconnaît ensuite le document et propose les champs. */
+var DOCAUTO=[];
+async function docImageWords(cv, onP){
+  if (RELAY){ try { return (await visionWords({canvas:cv})).words; } catch(e){ if (e && e.quotaDay) toast('Lecture Cloud Vision du mois épuisée : l\'outil intégré prend le relais', 4000); } }
+  return (await GRID.tessWords(cv, onP)).words;
+}
+async function docWordsOf(u, onP){
+  if (u.mime==='application/pdf'){
+    var lib=await loadPdfLib(), bin=atob(u.b64), by=new Uint8Array(bin.length); for (var i=0;i<bin.length;i++) by[i]=bin.charCodeAt(i);
+    var pdf=await lib.getDocument({data:by}).promise, out=[];
+    for (var p=1; p<=Math.min(2, pdf.numPages); p++){
+      var page=await pdf.getPage(p), nat=await GRID.pdfWords(page, 2);
+      if (nat.words.length>=8) out=out.concat(nat.words.map(function(w){ w.pg=p; return w; }));
+      else { var cv=await renderPdfPage(pdf, p); out=out.concat((await docImageWords(cv, onP)).map(function(w){ w.pg=p; return w; })); }
+    }
+    return out;
+  }
+  if (!/^image\/(jpeg|png|webp)/.test(u.mime)) throw new Error('format d\'image non lisible ici (HEIC) : exporte-le en JPEG');
+  var im=await new Promise(function(ok,ko){ var i=new Image(); i.onload=function(){ ok(i); }; i.onerror=function(){ ko(new Error('image illisible')); }; i.src='data:'+u.mime+';base64,'+u.b64; });
+  var c=docCanvas(im, im.naturalWidth, im.naturalHeight, 2400);
+  return docImageWords(c, onP);
+}
+async function readDocNative(manual){
+  keepDocFields();
+  var msg=$('docAiMsg'), btn=$('docRead');
+  if (btn){ btn.disabled=true; btn.textContent='Lecture en cours…'; }
+  if (msg) msg.textContent='Lecture du document…';
+  try {
+    var words=[];
+    for (var i=0;i<Math.min(DOCUP.length,3);i++){
+      var ws=await docWordsOf(DOCUP[i], function(p){ var m=$('docAiMsg'); if (m) m.textContent='Lecture du document… '+Math.round(p*100)+' %'; });
+      words=words.concat(ws.map(function(w){ w.pg=(i*10)+(w.pg||0); return w; }));
+    }
+    var r=DOCREAD.parse(words, {name:(DATA.settings||{}).name||''}), f=r.fields, filled=[];
+    var set=function(k){ if (f[k] && !DOCEDIT[k]){ DOCEDIT[k]=f[k]; filled.push(k); } };
+    if (f.cat && (!DOCEDIT.title)) { DOCEDIT.cat=f.cat; filled.push('cat'); }
+    ['title','number','issued','expiry','holder'].forEach(set);
+    if (f.notes){ if (!DOCEDIT.notes){ DOCEDIT.notes=f.notes; filled.push('notes'); } else if (DOCEDIT.notes.indexOf(f.notes)<0 && manual){ DOCEDIT.notes+='\n'+f.notes; filled.push('notes'); } }
+    DOCAUTO=filled;
+    renderDocForm();
+    var lab={cat:'catégorie', title:'nom', number:'numéro', issued:'délivrance', expiry:'fin de validité', holder:'titulaire', notes:'notes'};
+    $('docAiMsg').innerHTML = filled.length
+      ? '✓ Lu dans le document : <b>'+filled.map(function(k){ return lab[k]; }).join(', ')+'</b>. Les cases remplies sont surlignées en doré : vérifie-les, surtout les dates.'+(!f.expiry&&!/licence/.test(f.cat||'')&&!/Passeport|niveau 6/.test(f.title||'')?'<br>Aucune date de fin de validité trouvée : complète-la si le document en a une.':'')
+      : (r.text.trim() ? 'Document lu, mais rien de reconnaissable à remplir : complète la fiche à la main.' : 'Aucun texte trouvé dans le document (photo floue ou trop sombre ?).');
+  } catch(e){
+    renderDocForm();
+    $('docAiMsg').innerHTML='<span class="ko">Lecture impossible : '+esc(e&&e.message?e.message:e)+'</span> — remplis les champs à la main.';
+  }
+}
 /* Lecture IA : remplit catégorie, nom, numéro, dates. Ne remplace pas ce que tu as déjà saisi. */
 async function readDocAI(){
   keepDocFields();
