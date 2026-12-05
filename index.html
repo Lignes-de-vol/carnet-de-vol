@@ -28,7 +28,7 @@ header{background:var(--leather);color:var(--gold);padding:calc(10px + env(safe-
   box-shadow:0 2px 0 var(--gold) inset, 0 2px 8px rgba(0,0,0,.25)}
 header .t{font-weight:800;letter-spacing:2px;font-size:15px;display:flex;align-items:center;gap:8px}
 header .t{padding-right:40px}
-@media (max-width:430px){ header .t>span:last-child{display:none} }
+@media (max-width:430px){ header .t>span:last-child{display:none} header{padding-right:104px!important} header .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:1px;padding-right:0!important} header .t img{height:14px!important} .hplus{right:52px;width:42px;height:42px;padding:0!important;justify-content:center;border-radius:50%!important;top:calc(8px + env(safe-area-inset-top))!important} .hplus b{display:none} .hplus span{font-size:30px!important;line-height:30px!important} }
 header .s{color:#c9d6e6;font-size:12px;margin-top:2px}
 main{padding:12px;max-width:720px;margin:0 auto}
 .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
@@ -66,9 +66,9 @@ details{margin-top:12px;border-top:1px dashed var(--line);padding-top:6px}
 summary{font-weight:700;font-size:14px;padding:6px 0;color:var(--leather2)}
 .hint{font-size:12px;color:var(--mute);margin-top:4px}
 .warn{color:var(--red);font-size:13px;margin-top:6px}
-nav{position:fixed;bottom:0;left:0;right:0;background:var(--leather);display:flex;justify-content:space-around;align-items:center;
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--leather);display:flex;justify-content:center;align-items:center;gap:clamp(4px,4vw,48px);
   padding:2px 0 calc(2px + env(safe-area-inset-bottom));min-height:65px;z-index:10;box-shadow:0 -2px 0 var(--gold) inset}
-nav button{background:none;border:0;color:#c9d6e6;font:inherit;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;flex:1;max-width:120px}
+nav button{background:none;border:0;color:#c9d6e6;font:inherit;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:58px;flex:0 1 96px}
 nav button .i{font-size:42px;line-height:1}
 nav button.on{color:var(--gold)}
 nav .plus{width:58px;height:58px;border-radius:50%;background:var(--gold);color:var(--leather);font-size:34px;font-weight:300;margin-top:-26px;
@@ -98,8 +98,11 @@ nav .plus{width:58px;height:58px;border-radius:50%;background:var(--gold);color:
 .gbtn b{font-size:19px;color:#4285f4}
 .rep input{min-height:36px;padding:6px;font-size:14px}
 .rep td{padding:2px}
+.hplus{position:absolute;right:56px;top:calc(9px + env(safe-area-inset-top));background:var(--gold);color:var(--leather);border:0;border-radius:22px;font:inherit;font-weight:800;font-size:15px;padding:6px 14px 6px 10px;display:flex;align-items:center;gap:4px;box-shadow:0 2px 6px rgba(0,0,0,.3);cursor:pointer}
+.hplus span{font-size:24px;line-height:20px;font-weight:400}
 .gear{position:absolute;right:12px;top:calc(8px + env(safe-area-inset-top));background:none;border:0;color:var(--gold);font-size:24px;padding:6px}
-header{position:sticky}
+header{position:sticky;padding-right:150px}
+header .s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .warnc{color:#b26a00}
 .thumbs{display:flex;flex-wrap:wrap;gap:8px}
 .th{position:relative;width:92px;height:118px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow:hidden}
@@ -169,15 +172,14 @@ nav button{position:relative}
 <div id="demo" class="demo hidden">Mode démo (identifiant Google non configuré dans config.js) : données stockées dans ce navigateur seulement</div>
 <div id="betaBar" class="demo hidden" style="background:#a8322a;color:#fff">VERSION BÊTA — tu travailles sur une copie de ton carnet (dossier « Carnet de vol (bêta) »)</div>
 <div id="reauth" class="reauth hidden"><div class="card" style="max-width:360px;margin:30vh auto 0;text-align:center"><b>Connexion Google expirée</b><div class="hint" style="margin:8px 0 14px">Par sécurité, Google demande de te reconnecter environ toutes les heures.</div><button class="btn" id="reauthBtn">Se reconnecter</button></div></div>
-<header><div class="t"><img src="logo-amber.png" alt="" style="height:20px;width:auto;vertical-align:middle"> <span id="brand">CARNET DE VOL</span><span style="font-weight:400;letter-spacing:1px;color:#c9d6e6">· PILOT LOGBOOK</span></div><div class="s" id="hsub">Chargement…</div><button class="gear" onclick="show('settings')" aria-label="Réglages">⚙</button></header>
+<header><div class="t"><img src="logo-amber.png" alt="" style="height:20px;width:auto;vertical-align:middle"> <span id="brand">CARNET DE VOL</span><span style="font-weight:400;letter-spacing:1px;color:#c9d6e6">· PILOT LOGBOOK</span></div><div class="s" id="hsub">Chargement…</div><button class="hplus" onclick="openForm(null)" aria-label="Ajouter un vol"><span>+</span><b>Vol</b></button><button class="gear" onclick="show('settings')" aria-label="Réglages">⚙</button></header>
 <main id="app"><div class="loading">Chargement du carnet…</div></main>
 <nav>
   <button data-v="home" class="on"><span class="i">◎</span>Accueil</button>
   <button data-v="log"><span class="i">☰</span>Carnet</button>
-  <button data-v="new" class="plus">+</button>
-  <button data-v="bilan"><span class="i">📊</span>Bilan</button>
+  <button data-v="bilan"><span class="i"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="vertical-align:top"><path d="M3 21h18"/><rect x="5" y="12" width="3.2" height="7" rx=".6"/><rect x="10.4" y="7" width="3.2" height="12" rx=".6"/><rect x="15.8" y="3.5" width="3.2" height="15.5" rx=".6"/></svg></span>Bilan</button>
   <button data-v="import"><span class="i">⇪</span>Import<span class="nbadge hidden" id="nbadge"></span></button>
-  <button data-v="docs"><span class="i">🪪</span>Licences<span class="nbadge hidden" id="dbadge"></span></button>
+  <button data-v="docs"><span class="i"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:top"><rect x="2.5" y="5" width="19" height="14" rx="2"/><circle cx="8.5" cy="11" r="2.2"/><path d="M5 16.2c.6-1.6 2-2.4 3.5-2.4s2.9.8 3.5 2.4M14.5 10h4.5M14.5 13h4.5M14.5 16h3"/></svg></span>Licences<span class="nbadge hidden" id="dbadge"></span></button>
 </nav>
 <datalist id="dl-type"></datalist><datalist id="dl-reg"></datalist><datalist id="dl-place"></datalist><datalist id="dl-pic"></datalist><datalist id="dl-sim"></datalist><datalist id="dl-app"></datalist>
 
@@ -1446,6 +1448,7 @@ function renderReview(){
   if (!list.length){ $('app').innerHTML='<div class="card" style="text-align:center">✓ Rien à vérifier.<br><br><button class="btn sec" onclick="show(\'import\')">Retour à l\'import</button></div>'; return; }
   h+='<div class="card"><h3>'+list.length+' ligne(s) à vérifier</h3><div class="hint">Compare la lecture avec la bande d\'image (la ligne est encadrée). <b>Valider</b> l\'ajoute au carnet, <b>Corriger</b> ouvre la fiche, <b>✗</b> la rejette. Ces lignes ne comptent pas dans tes totaux tant qu\'elles ne sont pas validées.</div>'+
      '<div class="row" style="margin-top:10px"><button class="btn sec" onclick="validateAll()">Tout valider</button><button class="btn sec" style="color:#b3261e" onclick="rejectAll()">🗑 Tout rejeter</button></div>'+
+     '<button class="btn" style="margin-top:8px" onclick="reanalyze()">♻️ Réanalyser avec le nouveau lecteur</button>'+
      (bilanIds().length?'<button class="btn" style="margin-top:8px" onclick="rejectBilans()">🧹 Retirer les '+bilanIds().length+' ligne(s) de bilan / total</button>':'')+
      '<div class="hint" style="margin-top:6px">Les lignes sont regroupées par fichier : le bouton 🗑 de chaque groupe rejette seulement ce fichier.</div></div>';
   var cur='';
@@ -1479,6 +1482,11 @@ function rejectIds(ids, label){
 /* Bilans déjà en attente dans « À vérifier » : mêmes règles que le moteur */
 function bilanIds(){ return (DATA.review||[]).filter(function(f){ return isSummaryRow_(f, f) || /TOTAL DU MOIS|BILAN|TOTAUX/i.test(f.doubts||'') || (f.kind!=='SIM' && !f.type && !f.reg); }).map(function(f){ return f.id; }); }
 function rejectBilans(){ rejectIds(bilanIds(), 'bilans et totaux'); }
+function reanalyze(){
+  toast('Réanalyse de '+(DATA.review||[]).length+' ligne(s)…', 3000);
+  api('reanalyzeReview').then(function(d){ var s=d.reanalyze||{}; DATA=d; fillLists(); render();
+    toast('✓ '+s.valid+' vol(s) ajouté(s) au carnet · '+s.bilan+' bilan(s) retiré(s) · '+s.dup+' doublon(s) écarté(s) · '+s.keep+' restent à vérifier', 9000); }).catch(err);
+}
 function rejectAll(){ rejectIds((DATA.review||[]).map(function(r){ return r.id; }), ''); }
 function rejectGroup(grp){
   rejectIds((DATA.review||[]).filter(function(f){ var si=srcInfo(f.src); return ((si.file||'Saisie')+(si.page?' · page '+si.page:''))===grp; }).map(function(r){ return r.id; }), grp);
