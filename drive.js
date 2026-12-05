@@ -571,6 +571,9 @@ function pdfPaper(doc, single) {
   pdfDraw(doc, [170, 190, 210]); doc.setLineWidth(0.2); doc.line(148.5, 5, 148.5, 205);
 }
 
+var MISSION_PDF = { FEU: 'FEU', GUERRE: 'GUERRE/OPEX', SAR: 'SAR', EVASAN: 'EVASAN' };
+var CS25_RX_ = /^(A2[0-9]{2}|A3[0-9]{2}(NEO|CEO)?|B7[0-9]7|B7[0-9]{2}(MAX)?|ATR(42|72)|DHC8|DASH8|Q400|CRJ[0-9]*|E1[4-9][05]|ERJ1[34]5|EMB1[24]0|F(OKKER)?(28|50|70|100)|BAE146|AVRORJ|SAAB(340|2000)|SF340|DO328|FALCON(50|900|2000|7X|8X|6X)|F(2000|900|7X|8X)|CL(600|601|604|605|650)|CHALLENGER|GLOBAL|GLEX|GLF[456]|G(450|500|550|600|650|700))/;
+function isCS25_(data, t) { var k = String(normType_(t) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), o = (data.settings && data.settings.cs25) || {}; return Object.prototype.hasOwnProperty.call(o, k) ? !!o[k] : CS25_RX_.test(k); }
 function pdfSummary(doc, data, flights, grand, byType) {
   var SECU = !!(data && data.settings && data.settings.secuCiv);
   doc.addPage(); pdfPaper(doc, true);
@@ -597,9 +600,16 @@ function pdfSummary(doc, data, flights, grand, byType) {
     columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } } }));
   var types = Object.keys(byType).sort(function (a, b) { return byType[b].total - byType[a].total; });
   if (types.length) doc.autoTable(Object.assign({}, st, { startY: doc.lastAutoTable.finalY + 4,
-    head: [['TYPE D\'AVION', 'Total', 'CdB', 'Copilote', 'Double cde', 'Instructeur', 'Nuit', 'IFR', 'Att. J', 'Att. N'].concat(SECU ? ['Largages'] : [])],
-    body: types.map(function (t) { var c = byType[t]; return [pdfText(t), H(c.total), hm_(c.pic), hm_(c.copi), hm_(c.dual), hm_(c.instr), hm_(c.night), hm_(c.ifr), n_(c.ldgDay), n_(c.ldgNight)].concat(SECU ? [n_(c.drops)] : []); }),
+    head: [['TYPE D\'AVION', 'Total', 'CdB', 'Copilote', 'Double cde', 'Instructeur', 'Nuit', 'IFR', 'Att. J', 'Att. N'].concat(SECU ? ['Largages'] : []).concat(['CS-25'])],
+    body: types.map(function (t) { var c = byType[t]; return [pdfText(t), H(c.total), hm_(c.pic), hm_(c.copi), hm_(c.dual), hm_(c.instr), hm_(c.night), hm_(c.ifr), n_(c.ldgDay), n_(c.ldgNight)].concat(SECU ? [n_(c.drops)] : []).concat([isCS25_(data, t) ? 'oui' : '']); }),
     columnStyles: { 0: { halign: 'left', fontStyle: 'bold' }, 1: { fontStyle: 'bold' } } }));
+  /* heures sur avions CS-25 / JAR 25 et missions opérationnelles */
+  var cs = 0; types.forEach(function (t) { if (isCS25_(data, t)) cs += byType[t].total; });
+  var mis = {}; flights.forEach(function (f) { if (f.mission && f.kind !== 'SIM') { var m = mis[f.mission] = mis[f.mission] || { n: 0, t: 0, d: 0 }; m.n++; m.t += Number(f.total) || 0; m.d += Number(f.drops) || 0; } });
+  var extra = [['Heures sur avions certifiés CS-25 / JAR 25', H(cs), '']];
+  Object.keys(mis).forEach(function (k) { extra.push(['Missions opérationnelles ' + (MISSION_PDF[k] || k) + ' : ' + mis[k].n + ' vol(s)', H(mis[k].t), SECU && mis[k].d ? mis[k].d + ' largage(s)' : '']); });
+  doc.autoTable(Object.assign({}, st, { startY: doc.lastAutoTable.finalY + 4, tableWidth: 150,
+    head: [['AUTRES TOTAUX (NOT REQUIRED BY EASA)', 'Heures', '']], body: extra, columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } } }));
   var docs = (data.documents || []).slice().sort(function (a, b) { return (a.cat + a.title) < (b.cat + b.title) ? -1 : 1; });
   if (docs.length) {
     var LAB = { licence: 'Licence', qualif: 'Qualification', medical: 'Certificat médical', fcl055: 'FCL.055', autre: 'Autre' }, today = todayParis();
@@ -762,7 +772,7 @@ function pdfHalf(doc, x0, cols, rows, foot, isLeft, info) {
 function spreadRows(lines) {
   return lines.map(function (f) {
     var c = flightCols_(f), sim = f.kind === 'SIM';
-    var rem = f.remarks || '';
+    var rem = (f.mission && MISSION_PDF[f.mission] ? '[' + MISSION_PDF[f.mission] + '] ' : '') + (f.remarks || '');
     // Séance FSTD : selon AMC1 FCL.050, elle se note dans le bloc « FSTD SESSION » (date, type, durée), pas dans les colonnes de vol.
     var L = sim ? { date: '', type: '', reg: '', picName: '' } : { date: dmy_(f.date), type: f.type, reg: f.reg,
       depP: f.depPlace, depT: f.depTime, arrP: f.arrPlace, arrT: f.arrTime,

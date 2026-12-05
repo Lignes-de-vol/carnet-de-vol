@@ -314,6 +314,9 @@ function processExtraction_(ex, ctx) {
       appType: str_(rr.approachType).toUpperCase(), simType: str_(rr.simulatorType).toUpperCase(),
       remarks: str_(rr.remarks), cat: '', fn: ''
     };
+    /* mission opérationnelle écrite dans la nature du vol / les remarques */
+    var RM = String(f.remarks || '').toUpperCase();
+    if (!isSim) f.mission = /\b(FEU|FEUX|INCENDIE|FIRE|GAAR)\b/.test(RM) ? 'FEU' : /\b(OPEX|GUERRE|COMBAT|WAR)\b/.test(RM) ? 'GUERRE' : /\bSAR\b/.test(RM) ? 'SAR' : /\bEVASAN\b/.test(RM) ? 'EVASAN' : '';
     var day = D('dayTime');
     if (isSim) {
       var st = D('simulatorTime');
