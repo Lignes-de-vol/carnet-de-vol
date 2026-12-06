@@ -1202,7 +1202,7 @@ function renderImport(){
        (iOS?'<label>📸 Photo<input type="file" id="pkCam" accept="image/*" capture="environment"></label>':'<label>📁 Dossier<input type="file" id="pkDir" webkitdirectory multiple></label>')+
      '</div></div>'+
      '<div class="row"><div><label class="f">Année si non écrite (facultatif)</label><input id="defYear" inputmode="numeric" placeholder="ex. 2012" value="'+esc(IMP.defaultYear)+'"></div></div>'+
-     '<div class="hint">Les fichiers sont lus dans l\'ordre de leur nom (classe-les dans l\'ordre chronologique : 001, 002…). Une page déjà importée n\'est jamais relue ; les vols déjà présents (même date, même avion, même heure de décollage) ne sont pas recréés.</div></div>';
+     '<div class="hint">Les fichiers sont lus dans l\'ordre de leur nom (classe-les dans l\'ordre chronologique : 001, 002…). Une page qui a déjà donné des vols n\'est jamais relue (une page restée sans vol est relue à la prochaine version du lecteur) ; les vols déjà présents (même date, même avion, même heure de décollage) ne sont pas recréés.</div></div>';
   h+='<div class="card" id="impCard"'+(IMP.running||IMP.log.length?'':' style="display:none"')+'><h3>Progression</h3>'+
      '<div id="impStatus" class="hint"></div><div class="bar"><i id="impBar"></i></div>'+
      '<div class="stats" id="impStats"></div>'+

@@ -303,6 +303,62 @@ var GRID = (function () {
     if ((m = s.match(/^[:'"°’´`]?\s*(\d{2})$/)) && Number(m[1]) < 60) return '0:' + m[1];
     return '?' + s;
   }
+  /* ---- ancien carnet civil ---- */
+  var CIVK = ['ceJ', 'ceN', 'sDblJ', 'sCdtJ', 'sDblN', 'sCdtN', 'mDblJ', 'mCdtJ', 'mCopJ', 'mDblN', 'mCdtN', 'mCopN', 'ifrDbl', 'ifrPil', 'sim'];
+  var CIVPIL = /^[sm](Dbl|Cdt|Cop)[JN]$/;
+  var CIVMAX = 300;   /* un vol d'aéro-club ou d'école dépasse rarement 5 h : au-delà, c'est une lecture à revoir */
+  function civDur(t) {
+    t = String(t).replace(/[xX×✓]/g, ' ').replace(/["“”″]/g, 'H').replace(/\s+/g, ' ').trim();
+    if (!t) return null;
+    var v = dur(t, 23), tk = t.split(' ');
+    for (var n = tk.length - 1; n >= 1 && v.charAt(0) === '?'; n--) v = dur(tk.slice(-n).join(' '), 23);
+    if (!v || v.charAt(0) === '?') return null;
+    var m = v.match(/^(\d+):(\d{2})$/), mins = Number(m[1]) * 60 + Number(m[2]);
+    if (mins <= CIVMAX) return { v: mins };
+    var dg = fixDigits(t).replace(/\D/g, '');
+    if (/^\d4[0-5]\d$/.test(dg)) return { v: Number(dg[0]) * 60 + Number(dg.slice(2)), re: 1 };   /* « 1400 » : le H lu comme un 4 → 1:00 */
+    if (Number(m[2]) < 60) return { v: Number(m[2]), re: 1 };                                    /* « 10 35 », « 6"45 » : le 0H mal lu */
+    return null;
+  }
+  var CONF = { 0: '689', 1: '47', 2: '7', 3: '85', 4: '19', 5: '63', 6: '05', 7: '12', 8: '30', 9: '40' };
+  function civAlts(t, v0) {
+    var dg = fixDigits(String(t).replace(/[xX×]/g, '')).replace(/[^0-9 :hH"'.]/g, ''), out = [];
+    for (var i = 0; i < dg.length; i++) {
+      var ch = dg.charAt(i); if (!CONF[ch]) continue;
+      CONF[ch].split('').forEach(function (d) { var r = civDur(dg.slice(0, i) + d + dg.slice(i + 1)); if (r && r.v !== v0 && r.v >= 5 && out.indexOf(r.v) < 0) out.push(r.v); });
+    }
+    return out;
+  }
+  function civApply(o, V, c) {
+    var hmC = function (v) { return Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0'); };
+    var sum = function (ks) { return ks.reduce(function (a, k) { return a + (V[k] || 0); }, 0); };
+    var dual = sum(['sDblJ', 'sDblN', 'mDblJ', 'mDblN']), pic = sum(['sCdtJ', 'sCdtN', 'mCdtJ', 'mCdtN']), cop = sum(['mCopJ', 'mCopN']);
+    var night = sum(['sDblN', 'sCdtN', 'mDblN', 'mCdtN', 'mCopN', 'ceN']), crew = sum(['ceJ', 'ceN']);
+    var multi = sum(['mDblJ', 'mCdtJ', 'mCopJ', 'mDblN', 'mCdtN', 'mCopN']), mono = sum(['sDblJ', 'sCdtJ', 'sDblN', 'sCdtN']);
+    var tot = dual + pic + cop;
+    ['dualTime', 'picTime', 'copilotTime', 'totalTime', 'nightTime', 'dayTime', 'ifrTime', 'actualInstrumentTime', 'simulatorTime', 'landingsDay'].forEach(function (f) { delete o[f]; });
+    delete o.isSimulator;
+    if (dual) o.dualTime = hmC(dual);
+    if (pic) o.picTime = hmC(pic);
+    if (cop) o.copilotTime = hmC(cop);
+    var fr0 = o._fnRead != null ? o._fnRead : (o._fnRead = o.functionRaw || '');
+    o.functionRaw = fr0;
+    if (tot) { o.totalTime = hmC(tot); o.category = multi > mono ? 'ME' : 'SE'; if (!o.functionRaw) o.functionRaw = dual >= pic && dual >= cop ? 'EP' : cop > pic ? 'COP' : 'P'; }
+    else if (crew) { o.totalTime = hmC(crew); o.functionRaw = 'PAX'; }
+    if (night) o.nightTime = hmC(night);
+    if (o.totalTime && night < tot + crew) o.dayTime = hmC((tot || crew) - night);
+    var ifr = sum(['ifrDbl', 'ifrPil']); if (ifr) { o.ifrTime = hmC(ifr); o.actualInstrumentTime = o.ifrTime; }
+    if (c.arr && int(c.arr)) o.approaches = int(c.arr);
+    if (V.sim && !tot && !crew) { o.isSimulator = true; o.simulatorType = o.aircraftType || ''; o.simulatorTime = hmC(V.sim); o.totalTime = o.simulatorTime; }
+    if (o.totalTime && !o.isSimulator) o.landingsDay = '1';
+    var rem = [];
+    if (crew && !tot) rem.push("membre d'équipage");
+    if (c.nature) rem.push(String(c.nature).replace(/\s+/g, ' ').trim());
+    var ob = norm(c.obs || '').replace(/\s+/g, ' ').match(/\b(?:VOL\s+)?(SOLO|LACHER|LACHE|BREVET|TEST|CONTROLE|EXAMEN)\b[A-Z ]*/);
+    if (ob) rem.push(ob[0].replace(/\s+[A-Z]{1,2}\s*$/, '').trim().toLowerCase());
+    o.remarks = rem.join(' · ');
+    o._c = c;
+  }
   function tod(cell) {
     var s = fixDigits(cell).replace(/\s+/g, ' ').trim(), m;
     if (!s) return '';
@@ -325,6 +381,9 @@ var GRID = (function () {
     }
     if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})$/)) && ctx.year)
       return { date: ctx.year + '-' + pad(m[2]) + '-' + pad(m[1]), raw: cell, ys: ctx.yearSrc || 'page' };
+    var d5 = s.replace(/\D/g, '');
+    if (ctx.year && /^\d{2}1\d{2}$/.test(d5) && Number(d5.slice(0, 2)) >= 1 && Number(d5.slice(0, 2)) <= 31 && Number(d5.slice(3)) >= 1 && Number(d5.slice(3)) <= 12)
+      return { date: ctx.year + '-' + d5.slice(3) + '-' + d5.slice(0, 2), raw: cell, ys: ctx.yearSrc || 'page' };   /* « 21107 » : la barre de 21/07 lue comme un 1 */
     if ((m = s.match(/^(\d{1,2})$/)) && ctx.year && ctx.month && Number(m[1]) >= 1 && Number(m[1]) <= 31)
       return { date: ctx.year + '-' + pad(ctx.month) + '-' + pad(m[1]), raw: cell, ys: ctx.yearSrc || 'page' };
     return { date: '', raw: cell, ys: 'unknown' };
@@ -549,19 +608,52 @@ var GRID = (function () {
       if (tpl.id === 'civ') {
         /* « Totaux à reporter » (et « Reports » en haut) : total écrit de chaque colonne d'heures de pilote */
         var colSum = function (ref, lo, hi) {
-          var tw = ws.filter(function (w) { return w.Y > ref.Y0 - ref.h * lo && w.Y < ref.Y1 + ref.h * hi && w.X >= xL && w.X <= xR; }), tot = 0, any = false;
-          cols.forEach(function (o) {
-            if (!/^[sm](Dbl|Cdt|Cop)[JN]$/.test(o.c.k)) return;
-            var t = tw.filter(function (w) { var X = w.X - shiftAt(w.X, w.Y, drift); return X >= o.L && X < o.R; }).sort(function (a, b) { return a.X - b.X; }).map(function (w) { return w.t; }).join(' ');
-            var d = dur(t, 99999), x = /^(\d+):(\d{2})$/.exec(d); if (x) { tot += Number(x[1]) * 60 + Number(x[2]); any = true; }
+          var tw = ws.filter(function (w) { return w.Y > ref.Y0 - ref.h * lo && w.Y < ref.Y1 + ref.h * hi && w.X >= xL && w.X <= xR; });
+          /* chaque caractère est rangé dans sa colonne (« 352 » à cheval = « 35 » | « 2 ») */
+          var bits = {};
+          tw.forEach(function (w) {
+            var sh = shiftAt(w.X, w.Y, drift), t = String(w.t), n = t.length;
+            for (var i = 0; i < n; i++) {
+              var X = w.X0 + (w.X1 - w.X0) * (i + 0.5) / n - sh;
+              cols.forEach(function (o) { if (X >= o.L && X < o.R) (bits[o.c.k] = bits[o.c.k] || []).push([X, t.charAt(i), w]); });
+            }
           });
-          return any ? tot : null;
+          var out = {}, raw = {};
+          /* « 7"35 2"35 » lu « 7 " 352 " 35 » : on retrouve d'abord les heures écrites avec un séparateur, chacune rangée
+             dans la colonne de son séparateur ; le reste de chaque colonne est lu tel quel (« 1420 », « 600 ») */
+          var all = [];
+          cols.forEach(function (o) { if (CIVPIL.test(o.c.k) && bits[o.c.k]) bits[o.c.k].forEach(function (b) { all.push([b[0], b[1], b[2], o.c.k]); }); });
+          all.sort(function (a, b) { return a[0] - b[0]; });
+          var str = all.map(function (b) { var ch = fixDigits(b[1]); return ch.length === 1 ? ch : b[1]; }).join(''), used = {}, mm, rx = /(\d{1,2})["“”″hH:'°]([0-5]\d)/g;
+          while ((mm = rx.exec(str))) {
+            var sep = all[mm.index + mm[1].length], k = sep[3];
+            if (out[k] != null) continue;
+            out[k] = Number(mm[1]) * 60 + Number(mm[2]); raw[k] = mm[0];
+            for (var q = mm.index; q < mm.index + mm[0].length; q++) used[q] = 1;
+          }
+          cols.forEach(function (o) {
+            var k = o.c.k; if (!CIVPIL.test(k) || out[k] != null) return;
+            var t = '', last = null;
+            all.forEach(function (b, i) { if (b[3] !== k || used[i]) return; if (last && b[2] !== last) t += ' '; t += b[1]; last = b[2]; });
+            if (!t.trim()) return;
+            raw[k] = t;
+            var d = dur(t.replace(/["“”″]/g, 'H'), 99999), x = /^(\d+):(\d{2})$/.exec(d);
+            out[k] = x ? Number(x[1]) * 60 + Number(x[2]) : -1;
+          });
+          return { v: out, raw: raw };
         };
         var tx = ws.filter(function (w) { return /^TOTAUX$/.test(key(w.t)) && w.X >= xL && w.X <= xR && w.Y > y0; }).sort(function (a, b) { return a.Y - b.Y; })[0];
         var rp = ws.filter(function (w) { return /^REPORTS?$/.test(key(w.t)) && w.X >= xL && w.X <= xR && w.Y < y0 + hMed; })[0];
+        if (opt.debug) console.log('civ totaux', tx && tx.t, tx && tx.Y, 'reports', rp && rp.t, 'y0', y0, 'xL', xL, xR);
         if (tx) {
-          var tT = colSum(tx, 1.3, 1.6), tR = rp ? colSum(rp, 0.8, 1.2) : null;
-          if (tT != null && tT - (tR || 0) > 0) { var pv = tT - (tR || 0); printed.pageTotalTime = Math.floor(pv / 60) + ':' + String(pv % 60).padStart(2, '0'); }
+          var sT = colSum(tx, 1.3, 1.6), sR = rp ? colSum(rp, 0.8, 1.2) : { v: {}, raw: {} }, cc = {};
+          Object.keys(sT.v).forEach(function (k) {
+            var a = sT.v[k], r = sR.v[k] == null ? 0 : sR.v[k];
+            if (a >= 0 && r >= 0 && a - r >= 0) cc[k] = a - r;
+          });
+          if (opt.debug) console.log('civ cols', JSON.stringify(sT), JSON.stringify(sR), JSON.stringify(cc));
+          if (Object.keys(cc).length) printed.civCols = cc;
+          printed.civRaw = { totaux: sT.raw, reports: sR.raw };
         }
       }
       var fref = tpl.id === 'civ' ? null : forcedEnd ? { Y0: forcedEnd + 2, Y1: forcedEnd + 2 + hMed, h: hMed } : foot;
@@ -664,7 +756,7 @@ var GRID = (function () {
       ['registration', 'aircraftType'].forEach(function (f) {
         var cnt = {}; rowsOut.forEach(function (r) { if (r[f]) cnt[r[f]] = (cnt[r[f]] || 0) + 1; });
         var maj = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0];
-        if (maj && cnt[maj] >= 3) rowsOut.forEach(function (r) { if (r[f] && r[f] !== maj && (cnt[r[f]] || 0) <= 1 && r[f].length === maj.length && lev(r[f], maj) === 1) r[f] = maj; });
+        if (maj && cnt[maj] >= 3) rowsOut.forEach(function (r) { if (r[f] && r[f] !== maj && (cnt[r[f]] || 0) * 2.5 <= cnt[maj] && Math.abs(r[f].length - maj.length) <= (f === 'registration' ? 2 : 1) && lev(r[f], maj) <= (f === 'registration' ? 2 : 1)) r[f] = maj; });
       });
     }
     if (tpl.id !== 'mil') rowsOut.forEach(function (r, i) {
@@ -698,6 +790,41 @@ var GRID = (function () {
       });
     }
     var printed = {}; pages.forEach(function (pg) { if (pg && pg.printed.pageTotalTime) printed = pg.printed; });
+    if (tpl.id === 'civ') {
+      /* « Totaux à reporter » − « Reports » = heures de la page, colonne par colonne. Une seule case fausse ou illisible
+         dans une colonne se corrige par le total : chiffre mal lu (1↔4, 0↔6…) ou case illisible déduite. */
+      var CC = {}; pages.forEach(function (pg) { if (pg && pg.printed.civCols) for (var k in pg.printed.civCols) CC[k] = pg.printed.civCols[k]; });
+      var allOk = Object.keys(CC).length > 0, okCols = {};
+      Object.keys(CC).forEach(function (k) {
+        var sum = rowsOut.reduce(function (a, r) { return a + ((r._cells || {})[k] || 0); }, 0), diff = CC[k] - sum;
+        if (diff) {
+          var fx = [];
+          rowsOut.forEach(function (r) {
+            var cur = (r._cells || {})[k] || 0, want = cur + diff;
+            if (want <= 0 || want > CIVMAX) return;
+            if (cur && (r._calt[k] || []).indexOf(want) >= 0) fx.push([r, want, 'chiffre corrigé par le total de la page']);
+            else if (!cur && r._cbad && r._cbad[k]) fx.push([r, want, 'case illisible : déduite du total de la page']);
+          });
+          if (fx.length === 1) {
+            var r = fx[0][0]; r._cells[k] = fx[0][1]; civApply(r, r._cells, r._c);
+            r.uncertainFields = r.uncertainFields.filter(function (f) { return f !== k && !timeFlag(f); });
+            r.uncertainFields.push(k + ' (' + fx[0][2] + ')');
+            diff = 0;
+          }
+        }
+        if (diff) allOk = false; else okCols[k] = 1;
+      });
+      /* contrôle réussi : les doutes sur les heures de ces colonnes sont levés */
+      rowsOut.forEach(function (r) {
+        var n0 = r.uncertainFields.length;
+        r.uncertainFields = r.uncertainFields.filter(function (f) { return !(okCols[f] || (allOk && timeFlag(f))); });
+        if (n0 !== r.uncertainFields.length) r.confidence = Math.min(1, Math.round(((r.confidence || 0.7) + 0.08 * (n0 - r.uncertainFields.length)) * 100) / 100);
+        if (allOk) r.totalConfirmed = true;
+      });
+      var pt = 0; Object.keys(CC).forEach(function (k) { pt += CC[k]; });
+      if (pt) printed = { pageTotalTime: hmT(pt), civCols: CC };
+      if (allOk) printed.pageTotalTime = '';   /* déjà contrôlé colonne par colonne */
+    }
     /* contrôle par le total imprimé de la page : si la somme tombe juste, chaque durée est confirmée */
     if (printed.pageTotalTime && rowsOut.length >= 2) {
       var sumT = function () { return rowsOut.reduce(function (a, r) { return a + mnT(r.totalTime); }, 0); };
@@ -719,7 +846,11 @@ var GRID = (function () {
         r.totalConfirmed = true;
       });
     }
-    rowsOut.forEach(function (r, i) { r.line = i + 1; delete r._rt; delete r._alt; delete r._cells; });
+    var CIVLAB = { ceJ: "membre d'équipage jour", ceN: "membre d'équipage nuit", sDblJ: 'mono double jour', sCdtJ: 'mono cdt de bord jour', sDblN: 'mono double nuit', sCdtN: 'mono cdt de bord nuit',
+      mDblJ: 'multi double jour', mCdtJ: 'multi cdt de bord jour', mCopJ: 'multi copilote jour', mDblN: 'multi double nuit', mCdtN: 'multi cdt de bord nuit', mCopN: 'multi copilote nuit',
+      ifrDbl: 'IFR double', ifrPil: 'IFR pilote', sim: 'simulation', arr: 'arrivées IFR' };
+    if (tpl.id === 'civ') rowsOut.forEach(function (r) { r.uncertainFields = r.uncertainFields.map(function (f) { return f.replace(/^([a-zA-Z]+)/, function (m) { return CIVLAB[m] ? 'heures « ' + CIVLAB[m] + ' »' : m; }); }); });
+    rowsOut.forEach(function (r, i) { r.line = i + 1; if (opt.keep) { r.cells = r._c; return; } delete r._rt; delete r._alt; delete r._cells; delete r._calt; delete r._cbad; delete r._c; delete r._fnRead; });
     if (!rowsOut.length && ws.some(function (w) { return /^(BILAN|TOTAL|TOTAUX|REPORT)$/.test(key(w.t)); }))
       return { ok: false, recap: true, why: 'page sans vol (seulement le bilan / total du mois)', tpl: tpl.id, anchors: best.found,
         ex: { isLogbookPage: false, rows: [], comment: 'page sans vol : seulement le bilan / total du mois' } };
@@ -874,53 +1005,41 @@ var GRID = (function () {
     } else if (tpl.id === 'civ') {
       /* Ancien carnet civil : chaque heure est rangée dans la colonne de sa fonction (double, commandant de bord, copilote),
          mono ou multimoteur, jour ou nuit. La durée du vol est la somme de ces colonnes. */
-      o.aircraftType = norm(c.type || '').replace(/[^A-Z0-9\- ]/g, '').replace(/\s+/g, ' ').trim();
-      if (/^[A-Z]{2,4} \d{1,4}$/.test(o.aircraftType)) o.aircraftType = o.aircraftType.replace(' ', '');
+      var ty = norm(c.type || '').replace(/[^A-Z0-9\- ]/g, ' ').replace(/\s+/g, ' ').trim();
       var rg = norm(c.reg || '').replace(/[^A-Z0-9\-]/g, '');
+      /* « APM20F » + « -GRRH » : le F de l'immatriculation collé au type */
+      var mf = ty.match(/^(.*\d)\s*F\s*-?$/); if (mf && !/^F/.test(rg)) { ty = mf[1]; rg = 'F' + rg; }
+      ty = ty.replace(/\s*-\s*$/, '');
+      if (/^[A-Z]{1,4}( ?[A-Z]{0,3})? ?\d{1,4}[A-Z]?$/.test(ty)) ty = ty.replace(/ /g, '');
+      o.aircraftType = ty;
       var L2 = { '0': 'O', '1': 'I', '2': 'Z', '5': 'S', '6': 'G', '8': 'B', '4': 'A', '7': 'T' };
-      var fr = rg.match(/^F-?([A-Z0-9]{4})$/);   /* immatriculation française : F + 4 lettres (« F-6RRH » → F-GRRH) */
+      rg = rg.replace(/^-+/, '');
+      if (rg && !/^F/.test(rg) && /^[A-Z0-9]{3,4}$/.test(rg)) rg = 'F' + rg;
+      var fr = rg.match(/^F-?([A-Z0-9]{2,4})$/);   /* immatriculation française : F + 4 lettres (« F-6RRH » → F-GRRH) */
       if (fr) rg = 'F-' + fr[1].replace(/[0-9]/g, function (d) { return L2[d] || d; });
       o.registration = rg;
       var fn = norm(c.fn || '').replace(/[^A-Z]/g, '');
       o.functionRaw = /^E?P$|^EL|^EP/.test(fn) ? (fn.charAt(0) === 'E' ? 'EP' : 'P') : (fn || '');
-      var mnC = function (t) { var x = String(t || '').match(/^(\d+):(\d{2})$/); return x ? Number(x[1]) * 60 + Number(x[2]) : 0; };
-      var hmC = function (v) { return Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0'); };
-      var V = {};
-      ['ceJ', 'ceN', 'sDblJ', 'sCdtJ', 'sDblN', 'sCdtN', 'mDblJ', 'mCdtJ', 'mCopJ', 'mDblN', 'mCdtN', 'mCopN', 'ifrDbl', 'ifrPil', 'sim'].forEach(function (k) {
+      var V = {}, A = {}, U = {};
+      CIVK.forEach(function (k) {
         if (!c[k]) return;
         var t = String(c[k]).trim();
         /* tampon, signature ou note écrite en travers (« le 10 juillet 2003 autorisé… ») : ce n'est pas une heure */
-        if (/[A-GI-Za-gi-zÀ-ÿ]{2,}/.test(t) || /\d{5,}/.test(t.replace(/[\s\-]/g, '')) || /\d{2,}-\d/.test(t)) return;
-        var v = dur(t, 14);
-        /* « 0H50 » mal coupé : on essaie les derniers morceaux (le premier mot est souvent un reste de la case voisine) */
-        if (v.charAt(0) === '?') { var tk = t.split(/\s+/); for (var n = tk.length - 1; n >= 1 && v.charAt(0) === '?'; n--) v = dur(tk.slice(-n).join(' '), 14); }
-        if (v.charAt(0) === '?') { bad(k, 0.15); return; }
-        if (mnC(v) < 5) return;   /* trait, point, trace d'encre */
-        V[k] = mnC(v);
+        if (/[A-GI-Za-gi-zÀ-ÿ]{3,}/.test(t) || /\d{5,}/.test(t.replace(/[\s\-]/g, '')) || /\d\s*-\s*\d/.test(t)) {
+          /* le nom du terrain qui déborde de « Nature du vol » */
+          if (/^ce[JN]$/.test(k) && /^[A-Za-zÀ-ÿ' -]+$/.test(t)) c.nature = ((c.nature || '') + ' ' + t).trim();
+          return;
+        }
+        if (!/\d/.test(t) && !/^[Oo]/.test(t)) return;   /* trait, croix, lettre isolée : pas une heure */
+        if (/[A-GI-Za-gi-zÀ-ÿ]{2,}/.test(t)) { U[k] = 1; bad(k, 0.15); return; }   /* « O Lo », « le 10 » : illisible */
+        var r = civDur(t);
+        if (!r) { U[k] = 1; bad(k, 0.15); return; }
+        if (r.v < 5) return;   /* trait, point, trace d'encre */
+        V[k] = r.v; A[k] = civAlts(t, r.v);
+        if (r.re) bad(k, 0.08);
       });
-      var sum = function (ks) { return ks.reduce(function (a, k) { return a + (V[k] || 0); }, 0); };
-      var dual = sum(['sDblJ', 'sDblN', 'mDblJ', 'mDblN']), pic = sum(['sCdtJ', 'sCdtN', 'mCdtJ', 'mCdtN']), cop = sum(['mCopJ', 'mCopN']);
-      var night = sum(['sDblN', 'sCdtN', 'mDblN', 'mCdtN', 'mCopN', 'ceN']), crew = sum(['ceJ', 'ceN']);
-      var multi = sum(['mDblJ', 'mCdtJ', 'mCopJ', 'mDblN', 'mCdtN', 'mCopN']), mono = sum(['sDblJ', 'sCdtJ', 'sDblN', 'sCdtN']);
-      var tot = dual + pic + cop;
-      if (dual) o.dualTime = hmC(dual);
-      if (pic) o.picTime = hmC(pic);
-      if (cop) o.copilotTime = hmC(cop);
-      if (tot) { o.totalTime = hmC(tot); o.category = multi > mono ? 'ME' : 'SE'; if (!o.functionRaw) o.functionRaw = dual >= pic && dual >= cop ? 'EP' : cop > pic ? 'COP' : 'P'; }
-      else if (crew) { o.totalTime = hmC(crew); o.functionRaw = 'PAX'; }
-      if (night) o.nightTime = hmC(night);
-      if (o.totalTime && night < mnC(o.totalTime)) o.dayTime = hmC(mnC(o.totalTime) - night);
-      var ifr = sum(['ifrDbl', 'ifrPil']); if (ifr) { o.ifrTime = hmC(ifr); o.actualInstrumentTime = o.ifrTime; }
-      if (c.arr && int(c.arr)) o.approaches = int(c.arr);
-      if (V.sim && !tot && !crew) { o.isSimulator = true; o.simulatorType = o.aircraftType || ''; o.simulatorTime = hmC(V.sim); o.totalTime = o.simulatorTime; }
-      if (o.totalTime && !o.isSimulator) o.landingsDay = '1';
-      var rem = [];
-      if (crew && !tot) rem.push("membre d'équipage");
-      if (c.nature) rem.push(String(c.nature).replace(/\s+/g, ' ').trim());
-      var ob = norm(c.obs || '').replace(/\s+/g, ' ').match(/\b(?:VOL\s+)?(SOLO|LACHER|LACHE|BREVET|TEST|CONTROLE|EXAMEN)\b[A-Z ]*/);
-      if (ob) rem.push(ob[0].replace(/\s+[A-Z]{1,2}\s*$/, '').trim().toLowerCase());
-      o.remarks = rem.join(' · ');
-      o._cells = V;
+      civApply(o, V, c);
+      o._cells = V; o._calt = A; o._cbad = U;
       if (!o.date && !o.aircraftType && !o.totalTime) return null;
     } else {
       o.depPlace = icao(c.depPlace); o.arrPlace = icao(c.arrPlace);
@@ -1031,6 +1150,6 @@ var GRID = (function () {
     });
   }
 
-  return { VERSION: '6 déc. A', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
+  return { VERSION: '6 déc. B', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
 })();
 if (typeof module !== 'undefined') module.exports = GRID;
