@@ -468,9 +468,10 @@ var GRID = (function () {
       ((res.ex && res.ex.rows) || []).forEach(function (r) {
         if (!r.box) return;
         var a = up.inv([r.box[1] / 1000 * up.W, r.box[0] / 1000 * up.H]), b = up.inv([r.box[3] / 1000 * up.W, r.box[2] / 1000 * up.H]);
+        r.boxUp = r.box.slice();   /* cadre sur la page remise droite (l'appli enregistre l'image droite) */
         r.box = [Math.round(Math.min(a[1], b[1]) / H * 1000), Math.round(Math.min(a[0], b[0]) / W * 1000), Math.round(Math.max(a[1], b[1]) / H * 1000), Math.round(Math.max(a[0], b[0]) / W * 1000)];
       });
-      res.rotated = up.rot;
+      res.rotated = up.rot; if (res.ex) res.ex.rotated = up.rot;
       if (res.ex && res.ex.comment) res.ex.comment += ' · page tournée de ' + up.rot + '°';
       return res;
     }
@@ -729,8 +730,11 @@ var GRID = (function () {
       o.confidence = Math.round(Math.max(0.05, Math.min(1, 0.45 + 0.55 * mc - (o._pen || 0) + (o._boost || 0))) * 100) / 100;
       delete o._boost;
       delete o._pen;
-      var bx = [Math.min.apply(null, allw.map(function (w) { return w.y0; })), Math.min.apply(null, allw.map(function (w) { return w.x0; })),
-        Math.max.apply(null, allw.map(function (w) { return w.y1; })), Math.max.apply(null, allw.map(function (w) { return w.x1; }))];
+      /* cadre de la ligne : centré sur la ligne d'écriture, sans déborder sur les voisines (les grandes lettres manuscrites dépassent) */
+      var mdn = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+      var yc = mdn(allw.map(function (w) { return w.Y; })), hh = mdn(allw.map(function (w) { return w.h; })) * 0.72;
+      var bx = [Math.max(Math.min.apply(null, allw.map(function (w) { return w.y0; })), yc - hh), Math.min.apply(null, allw.map(function (w) { return w.x0; })),
+        Math.min(Math.max.apply(null, allw.map(function (w) { return w.y1; })), yc + hh), Math.max.apply(null, allw.map(function (w) { return w.x1; }))];
       o.box = [Math.round(bx[0] / H * 1000), Math.round(bx[1] / W * 1000), Math.round(bx[2] / H * 1000), Math.round(bx[3] / W * 1000)];
       rowsOut.push(o);
     });
@@ -1150,6 +1154,6 @@ var GRID = (function () {
     });
   }
 
-  return { VERSION: '6 déc. B', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
+  return { VERSION: '6 déc. C', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
 })();
 if (typeof module !== 'undefined') module.exports = GRID;

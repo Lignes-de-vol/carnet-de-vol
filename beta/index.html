@@ -1336,6 +1336,14 @@ async function processFile(file){
       var img = isPdf ? canvasImg(await renderPdfPage(pdf,p)) : await imageFromFile(file, buf);
       var r = await readPage(img, isPdf?{pdf:pdf, p:p}:null);
       IMP.stats.pages++;
+      /* page scannée de travers : on garde l'image remise droite, pour que chaque ligne se lise à l'horizontale au moment de vérifier */
+      if (r && r.ex && r.ex.rotated && img.canvas){
+        var k=r.ex.rotated/90, c0=img.canvas, rc=document.createElement('canvas');
+        rc.width = k%2 ? c0.height : c0.width; rc.height = k%2 ? c0.width : c0.height;
+        var g=rc.getContext('2d'); g.translate(k===1?rc.width:k===2?rc.width:0, k===3?rc.height:k===2?rc.height:0); g.rotate(k*Math.PI/2); g.drawImage(c0,0,0);
+        img=canvasImg(rc);
+        (r.ex.rows||[]).forEach(function(row){ if (row.boxUp) row.box=row.boxUp; delete row.boxUp; });
+      }
       var meta={pageId:id, fileName:IMP.curFile, pageNo:n>1?p:'', img:img};
       var side=(r.ex.pageSide||'').toLowerCase();
       if (side==='right' && IMP.pendingLeft){
