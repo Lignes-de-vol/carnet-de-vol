@@ -526,7 +526,7 @@ function processExtraction_(ex, ctx) {
     if (c.dup === 'possible') c.doubts.push({ t: 'doublon possible avec le vol du ' + c.dupOf.date + ' (' + hm0_(c.dupOf.total) + ')', w: 0 });
     f.conf = c.score;
     f.doubts = c.doubts.map(function (d) { return d.t; }).join(' ; ');
-    f.src = JSON.stringify({ img: ctx.src && ctx.src.img || '', file: ctx.src && ctx.src.file || '', page: ctx.src && ctx.src.page || '', line: c.line, box: c.box });
+    f.src = JSON.stringify({ img: ctx.src && ctx.src.img || '', words: ctx.src && ctx.src.words || '', file: ctx.src && ctx.src.file || '', page: ctx.src && ctx.src.page || '', line: c.line, box: c.box });
     var toReview = c.score < threshold || c.dup === 'possible' || !f.date || f.date.indexOf('0000') === 0;
     if (toReview) { out.toReview.push(f); rep.status = 'à vérifier'; rep.note = f.doubts; }
     else { out.toAdd.push(f); rep.status = 'ajouté'; rep.note = f.doubts; }

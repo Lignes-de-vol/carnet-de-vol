@@ -1344,7 +1344,7 @@ async function processFile(file){
         img=canvasImg(rc);
         (r.ex.rows||[]).forEach(function(row){ if (row.boxUp) row.box=row.boxUp; delete row.boxUp; });
       }
-      var meta={pageId:id, fileName:IMP.curFile, pageNo:n>1?p:'', img:img};
+      var meta={pageId:id, fileName:IMP.curFile, pageNo:n>1?p:'', img:img, words:r.words||null};
       var side=(r.ex.pageSide||'').toLowerCase();
       if (side==='right' && IMP.pendingLeft){
         var L=IMP.pendingLeft; IMP.pendingLeft=null;
@@ -1387,7 +1387,7 @@ function mergeSides(left, right){
 async function ingest(meta, ex, opt){
   setStatus('Contrôles et enregistrement…');
   var payload={pageId:meta.pageId, extraPageIds:opt.extraPageIds||[], extraPageNo:opt.extraPageNo||'', fileName:meta.fileName, pageNo:meta.pageNo,
-    extraction:ex, image:meta.img.dataUrl && meta.img.dataUrl.length<9e6 ? meta.img.dataUrl : '',
+    extraction:ex, image:meta.img.dataUrl && meta.img.dataUrl.length<9e6 ? meta.img.dataUrl : '', words:meta.words||null,
     ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}};
   var res=await api('ingestPage', payload);
   if (res.lastDate) IMP.lastDate=res.lastDate;
@@ -1435,11 +1435,13 @@ async function readPage(img, src){
 }
 
 /* ---------- Lecture gratuite : l'outil lit d'abord lui-même ; s'il doute, Cloud Vision (relais plafonné) ---------- */
-var DIAG=[];
+var DIAG=[]; try { DIAG=JSON.parse(localStorage.getItem('cdv_diag')||'[]')||[]; } catch(e){ DIAG=[]; }
+function keepDiag(d){ DIAG.push(d); while (DIAG.length>8) DIAG.shift(); try { localStorage.setItem('cdv_diag', JSON.stringify(DIAG)); } catch(e){ try { DIAG=DIAG.slice(-2); localStorage.setItem('cdv_diag', JSON.stringify(DIAG)); } catch(e2){} } }
+function dlBlob(obj, name){ var b=new Blob([JSON.stringify(obj)], {type:'application/json'}); var a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=name; document.body.appendChild(a); a.click(); a.remove(); }
 function dlDiag(){ var b=new Blob([JSON.stringify(DIAG)], {type:'application/json'}); var a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='diagnostic-lecture.json'; a.click(); }
 function scoreChk(c, g){ if (!g || !g.ok || !c || c.status!=='ok') return -999; return (c.totalCheck==='ok'?50:0)+(c.totalCheck==='écart'?-20:0)+c.toAdd*3-c.toReview*4+c.avgConf*10; }
 async function tryWords(label, words, W, H, force){
-  var g=GRID.read(words, W, H, force?{force:1, month:force.month, year:force.year}:{year:IMP.defaultYear||''});
+  var g=GRID.read(words, W, H, force?{force:1, month:force.month, year:force.year}:{year:IMP.defaultYear||String(IMP.lastDate||'').slice(0,4)});
   var chk=null; if (g.ok) chk=await api('dryRun', {extraction:g.ex, ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}});
   return {label:label, words:words, W:W, H:H, g:g, chk:chk, score:scoreChk(chk,g), conf:words.length?words.reduce(function(a,w){ return a+(w.c==null?1:w.c); },0)/words.length:0};
 }
@@ -1512,7 +1514,7 @@ async function readPageFree(img, src){
     setStatus('Écriture difficile → lecture par Google Cloud Vision…');
     var v=await visionWords(img);
     var t=await tryWords('Cloud Vision', v.words, v.W, v.H);
-    DIAG.push({file:IMP.curFile, page:IMP.curPage, W:v.W, H:v.H, words:v.words, tpl:t.g.tpl, anchors:t.g.anchors, rows:t.g.ex.rows.length, why:t.g.why||'', v:GRID.VERSION||'ancien'});
+    keepDiag({file:IMP.curFile, page:IMP.curPage, W:v.W, H:v.H, words:v.words, tpl:t.g.tpl, anchors:t.g.anchors, rows:t.g.ex.rows.length, why:t.g.why||'', v:GRID.VERSION||'ancien'});
     tries.push(t);
     best=tries.slice().sort(function(a,b){ return b.score-a.score; })[0];
   }
@@ -1531,7 +1533,7 @@ async function readPageFree(img, src){
     throw new Error('page non lue : '+why+(RELAY?'':' (pour le manuscrit, installe le relais Cloud Vision)')+'. Astuce : photographie la double page entière, en-têtes compris, bien à plat. (lecteur '+(window.GRID&&GRID.VERSION||'ancien')+')');
   }
   best.g.ex.comment=(best.g.ex.comment||'')+' · '+best.label;
-  return {ex:best.g.ex, passes:tries.length, chk:best.chk};
+  return {ex:best.g.ex, passes:tries.length, chk:best.chk, words:{W:best.W, H:best.H, words:best.words, v:GRID.VERSION, label:best.label}};
 }
 
 function askMonthYear(img, seen){
@@ -1815,14 +1817,19 @@ function renderReview(){
   h+='<div class="card"><h3>'+list.length+' ligne(s) à vérifier</h3><div class="hint">Compare la lecture avec la bande d\'image (la ligne est encadrée). <b>Valider</b> l\'ajoute au carnet, <b>Corriger</b> ouvre la fiche, <b>✗</b> la rejette. Ces lignes ne comptent pas dans tes totaux tant qu\'elles ne sont pas validées.</div>'+
      '<div class="row" style="margin-top:10px"><button class="btn sec" onclick="validateAll()">Tout valider</button><button class="btn sec" style="color:#b3261e" onclick="rejectAll()">🗑 Tout rejeter</button></div>'+
      '<button class="btn" style="margin-top:8px" onclick="reanalyze()">♻️ Réappliquer les règles (sans relire les photos)</button>'+
-     '<div class="hint" style="margin-top:4px">Pour profiter d\'un nouveau lecteur : 🗑 rejette le groupe du fichier, puis réimporte la photo.</div>'+
+     (rereadable().length?'<button class="btn" style="margin-top:8px" onclick="rereadAll()">🔄 Relire ces '+rereadable().length+' page(s) avec le lecteur actuel ('+esc(GRID.VERSION)+') — gratuit, sans nouvelle lecture Vision</button>':'')+
+     '<div class="hint" style="margin-top:4px">Pour profiter d\'un nouveau lecteur : 🔄 relire (pages importées depuis le 6 déc.), sinon 🗑 rejette le groupe du fichier puis réimporte la photo.</div>'+
+     (DIAG.length?'<button class="btn sec" style="margin-top:8px" onclick="dlDiag()">📥 Diagnostic des dernières lectures ('+DIAG.length+' page(s))</button>':'')+
      (bilanIds().length?'<button class="btn" style="margin-top:8px" onclick="rejectBilans()">🧹 Retirer les '+bilanIds().length+' ligne(s) de bilan / total</button>':'')+
      '<div class="hint" style="margin-top:6px">Les lignes sont regroupées par fichier : le bouton 🗑 de chaque groupe rejette seulement ce fichier.</div></div>';
   var cur='';
   list.forEach(function(f){
     var si=srcInfo(f.src), grp=(si.file||'Saisie')+(si.page?' · page '+si.page:'');
     if (grp!==cur){ cur=grp; var nG=list.filter(function(g){ var s2=srcInfo(g.src); return ((s2.file||'Saisie')+(s2.page?' · page '+s2.page:''))===grp; }).length;
-      h+='<div class="month" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>'+esc(grp)+' ('+nG+')</span><button class="btn sec" style="width:auto;padding:4px 10px;min-height:0;font-size:13px" data-grp="'+esc(grp)+'" onclick="rejectGroup(this.dataset.grp)">🗑 rejeter</button></div>'; }
+      var sb='width:auto;padding:4px 10px;min-height:0;font-size:13px';
+      h+='<div class="month" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span>'+esc(grp)+' ('+nG+')</span><span style="display:flex;gap:6px;flex-wrap:wrap">'+
+        (si.words&&si.img?'<button class="btn" style="'+sb+'" data-img="'+esc(si.img)+'" onclick="rereadPage(this.dataset.img)">🔄 relire</button><button class="btn sec" style="'+sb+'" data-img="'+esc(si.img)+'" onclick="pageDiag(this.dataset.img)">📥 diagnostic</button>':'')+
+        '<button class="btn sec" style="'+sb+'" data-grp="'+esc(grp)+'" onclick="rejectGroup(this.dataset.grp)">🗑 rejeter</button></span></div>'; }
     h+='<div class="rv" id="rv-'+esc(f.id)+'"><div class="fl" style="padding:0;border:0"><div><div class="r">'+(f.date&&f.date.indexOf('0000')!==0?frDate(f.date):'<span class="ko">date ?</span>')+
        ' · '+esc(f.kind==='SIM'?(f.simType||'FSTD'):(f.reg||f.type||'?'))+'</div><div class="m">'+rvDetail(f)+'</div></div><div class="d">'+hm(f.total)+'</div></div>'+
        (si.img?'<div class="stripbox"><canvas class="strip" data-img="'+esc(f.id)+'"></canvas></div><div class="hint">↔ fais glisser la bande · 🔍 touche-la pour zoomer sur la page</div>':'')+
@@ -1854,6 +1861,33 @@ function reanalyze(){
   toast('Réanalyse de '+(DATA.review||[]).length+' ligne(s)…', 3000);
   api('reanalyzeReview').then(function(d){ var s=d.reanalyze||{}; DATA=d; fillLists(); render();
     toast('✓ '+s.valid+' vol(s) ajouté(s) au carnet · '+s.bilan+' bilan(s) retiré(s) · '+s.dup+' doublon(s) écarté(s) · '+s.keep+' restent à vérifier', 9000); }).catch(err);
+}
+/* ---------- Relire une page déjà importée avec le lecteur actuel (mots gardés dans le Drive : aucun appel Vision) ---------- */
+function rereadable(){ var seen={}, out=[]; (DATA.review||[]).forEach(function(f){ var si=srcInfo(f.src); if (si.img && si.words && !seen[si.img]){ seen[si.img]=1; out.push(si); } }); return out; }
+async function rereadOne(si){
+  var w=await api('getPageWords', si.words); if (!w || !w.words) throw new Error('mots introuvables');
+  var g=GRID.read(w.words, w.W, w.H, {year:IMP.defaultYear||String(IMP.lastDate||'').slice(0,4)});
+  if (!g.ok) throw new Error(g.why||'page non lue');
+  (g.ex.rows||[]).forEach(function(row){ if (row.boxUp) row.box=row.boxUp; delete row.boxUp; });
+  return api('reingestPage', {img:si.img, words:si.words, file:si.file, page:si.page, extraction:g.ex, ctx:{lastDate:'', defaultYear:IMP.defaultYear}});
+}
+async function rereadPage(img){
+  var si=rereadable().filter(function(x){ return x.img===img; })[0]; if (!si) return;
+  toast('Relecture avec le lecteur '+GRID.VERSION+'…', 3000);
+  try { var r=await rereadOne(si); DATA=await api('getData'); fillLists(); render(); toast('✓ '+r.added+' vol(s) ajouté(s) au carnet · '+r.review+' à vérifier · '+r.dupes+' doublon(s)', 8000); }
+  catch(e){ toast('Relecture impossible : '+(e.message||e), 8000); }
+}
+async function rereadAll(){
+  var L=rereadable(), a=0, rv=0, ko=0;
+  for (var i=0;i<L.length;i++){ toast('Relecture '+(i+1)+' / '+L.length+'…', 2000); try { var r=await rereadOne(L[i]); a+=r.added; rv+=r.review; } catch(e){ ko++; } }
+  DATA=await api('getData'); fillLists(); render();
+  toast('✓ '+a+' vol(s) ajouté(s) au carnet · '+rv+' à vérifier'+(ko?' · '+ko+' page(s) non relue(s)':''), 9000);
+}
+async function pageDiag(img){
+  var si=rereadable().filter(function(x){ return x.img===img; })[0]; if (!si) return;
+  try { var w=await api('getPageWords', si.words); var g=GRID.read(w.words, w.W, w.H, {});
+    dlBlob([{file:si.file, page:si.page, W:w.W, H:w.H, words:w.words, tpl:g.tpl, anchors:g.anchors, rows:(g.ex&&g.ex.rows||[]).length, why:g.why||'', v:GRID.VERSION, lu:w.v||''}], 'diagnostic-lecture.json'); }
+  catch(e){ toast('Diagnostic impossible : '+(e.message||e), 6000); }
 }
 function rejectAll(){ rejectIds((DATA.review||[]).map(function(r){ return r.id; }), ''); }
 function rejectGroup(grp){

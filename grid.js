@@ -75,7 +75,7 @@ var GRID = (function () {
     ] },
     /* Ancien carnet civil français (modèle DGAC) : une année par double page, heures rangées par fonction
        (double / commandant de bord / copilote), mono ou multimoteur, jour ou nuit. */
-    { id: 'civ', name: 'Carnet civil (DGAC)', cols: [
+    { id: 'civ', name: 'Carnet civil (DGAC)', strict: 12, multi: 1, cols: [
       { k: 'date', p: 0, x: 0.06, kind: 'date', kw: ['DATE'], core: 1 },
       { k: 'type', p: 0, x: 0.13, kind: 'text', kw: ['TYPE'], core: 1 },
       { k: '_acft', p: 0, x: 0.165, kind: 'anchor', kw: ['AERONEF'] },
@@ -86,17 +86,17 @@ var GRID = (function () {
       { k: '_crew', p: 0, x: 0.64, kind: 'anchor', kw: ['MEMBRE', "D'EQUIPAGE", 'EQUIPAGE'] },
       { k: 'ceN', p: 0, x: 0.677, kind: 'dur', kw: ['NUIT'], core: 1 },
       { k: 'sDblJ', p: 0, x: 0.74, kind: 'dur', kw: ['DOUBLE'], core: 1 },
-      { k: 'sCdtJ', p: 0, x: 0.797, kind: 'dur', kw: ['CDT'], core: 1 },
+      { k: 'sCdtJ', p: 0, x: 0.797, kind: 'dur', kw: ['CDT DE BORD', 'CDT'], core: 1 },
       { k: '_mono', p: 0, x: 0.866, kind: 'anchor', kw: ['MONOMOTEURS', 'MONOMOTEUR'] },
       { k: 'sDblN', p: 0, x: 0.867, kind: 'dur', kw: ['DOUBLE'], core: 1 },
-      { k: 'sCdtN', p: 0, x: 0.928, kind: 'dur', kw: ['CDT'], core: 1 },
+      { k: 'sCdtN', p: 0, x: 0.928, kind: 'dur', kw: ['CDT DE BORD', 'CDT'], core: 1 },
       { k: 'mDblJ', p: 1, x: 0.042, kind: 'dur', kw: ['DOUBLE'], core: 1 },
-      { k: 'mCdtJ', p: 1, x: 0.103, kind: 'dur', kw: ['CDT'], core: 1 },
-      { k: 'mCopJ', p: 1, x: 0.175, kind: 'dur', kw: ['CO-PILOTE', 'COPILOTE'], core: 1 },
+      { k: 'mCdtJ', p: 1, x: 0.103, kind: 'dur', kw: ['CDT DE BORD', 'CDT'], core: 1 },
+      { k: 'mCopJ', p: 1, x: 0.175, kind: 'dur', kw: ['CO-PILOTE', 'COPILOTE', 'CO - PILOTE'], core: 1 },
       { k: '_multi', p: 1, x: 0.23, kind: 'anchor', kw: ['MULTIMOTEURS', 'MULTIMOTEUR'] },
       { k: 'mDblN', p: 1, x: 0.237, kind: 'dur', kw: ['DOUBLE'], core: 1 },
-      { k: 'mCdtN', p: 1, x: 0.297, kind: 'dur', kw: ['CDT'], core: 1 },
-      { k: 'mCopN', p: 1, x: 0.365, kind: 'dur', kw: ['CO-PILOTE', 'COPILOTE'], core: 1 },
+      { k: 'mCdtN', p: 1, x: 0.297, kind: 'dur', kw: ['CDT DE BORD', 'CDT'], core: 1 },
+      { k: 'mCopN', p: 1, x: 0.365, kind: 'dur', kw: ['CO-PILOTE', 'COPILOTE', 'CO - PILOTE'], core: 1 },
       { k: 'ifrDbl', p: 1, x: 0.429, kind: 'dur', kw: ['DOUBLE'], core: 1 },
       { k: '_ifr', p: 1, x: 0.46, kind: 'anchor', kw: ['INSTRUMENTS'] },
       { k: 'ifrPil', p: 1, x: 0.497, kind: 'dur', kw: ['PILOTE'], core: 1 },
@@ -175,9 +175,10 @@ var GRID = (function () {
       var c = cols[i - 1], w = cand[j - 1];
       if (c.kw.some(function (k) { return w.kws.indexOf(k) >= 0; })) {
         var gain = 1;
-        if (map) { var exp = map(c); if (exp != null) gain -= Math.min(0.9, Math.abs(w.X - exp) / map.scale * 3); }
+        if (map) { var exp = map(c); if (exp != null) gain -= tpl.strict ? Math.abs(w.X - exp) / map.scale * tpl.strict : Math.min(0.9, Math.abs(w.X - exp) / map.scale * 3); }
         if (c.kind === 'anchor') gain *= 0.8;
-        if (S[i - 1][j - 1] + gain > best) { best = S[i - 1][j - 1] + gain; b = 3; }
+        if (w.grp) gain += 0.15;
+        if (gain > 0 && S[i - 1][j - 1] + gain > best) { best = S[i - 1][j - 1] + gain; b = 3; }
       }
       S[i][j] = best; B[i][j] = b;
     }
@@ -196,6 +197,23 @@ var GRID = (function () {
     pts.forEach(function (q) { sx += q[0]; sy += q[1]; sxx += q[0] * q[0]; sxy += q[0] * q[1]; });
     var d = n * sxx - sx * sx; if (Math.abs(d) < 1e-9) return null;
     var a = (n * sxy - sx * sy) / d, b = (sy - a * sx) / n;
+    if (tpl.strict && n >= 4) {
+      /* droite robuste (médiane des pentes) : un mot-clé rangé dans la mauvaise colonne (« Double » répété six fois…)
+         ne doit pas tordre toute la page ; il est écarté */
+      var sl = [];
+      for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) if (Math.abs(pts[j][0] - pts[i][0]) > 0.05) sl.push((pts[j][1] - pts[i][1]) / (pts[j][0] - pts[i][0]));
+      if (sl.length) {
+        var a2 = median(sl), b2 = median(pts.map(function (q) { return q[1] - a2 * q[0]; }));
+        if (a2 > 0) {
+          var keep = pts.filter(function (q) { return Math.abs(q[1] - (a2 * q[0] + b2)) <= a2 * 0.035; });
+          if (keep.length >= Math.max(3, n * 0.5)) {
+            pts = keep; n = keep.length; sx = 0; sy = 0; sxx = 0; sxy = 0;
+            pts.forEach(function (q) { sx += q[0]; sy += q[1]; sxx += q[0] * q[0]; sxy += q[0] * q[1]; });
+            d = n * sxx - sx * sx; if (Math.abs(d) > 1e-9) { a = (n * sxy - sx * sy) / d; b = (sy - a * sx) / n; } else { a = a2; b = b2; }
+          }
+        }
+      }
+    }
     if (a <= 0) return null;
     return { a: a, b: b, n: n, pts: pts.sort(function (u, v) { return u[0] - v[0]; }) };
   }
@@ -215,7 +233,25 @@ var GRID = (function () {
     var cand = ws.filter(function (w) { return w.Y >= band.top && w.Y <= band.bot; }).map(function (w) {
       var kws = []; tpl.cols.forEach(function (c) { c.kw.forEach(function (k) { if (kws.indexOf(k) < 0 && kwMatch(w.t, k)) kws.push(k); }); });
       return { w: w, X: w.X, Y: w.Y, kws: kws };
-    }).filter(function (c) { return c.kws.length; }).sort(function (a, b) { return a.X - b.X; });
+    }).filter(function (c) { return c.kws.length; });
+    /* en-têtes de plusieurs mots (« Cdt de bord », « Co - pilote ») : on essaie aussi les groupes de 2-3 mots voisins
+       sur la même ligne ; leur centre est celui de la colonne, et ils sont plus sûrs qu'un mot seul */
+    if (tpl.multi) {
+      var hb = ws.filter(function (w) { return w.Y >= band.top && w.Y <= band.bot; }).sort(function (a, b) { return a.X - b.X; });
+      hb.forEach(function (w, i) {
+        var grp = [w];
+        for (var j = i + 1; j < hb.length && grp.length < 3; j++) {
+          var u = hb[j], last = grp[grp.length - 1];
+          if (Math.abs(u.Y - w.Y) > Math.max(u.h, w.h) * 0.6) continue;
+          if (u.X0 - last.X1 > Math.max(u.h, w.h) * 1.2) break;
+          grp.push(u);
+          var t = grp.map(function (g) { return g.t; }).join(''), kws = [];
+          tpl.cols.forEach(function (c) { c.kw.forEach(function (k) { if (k.indexOf(' ') > 0 || k.indexOf('-') > 0) { if (kws.indexOf(k) < 0 && kwMatch(t, k)) kws.push(k); } }); });
+          if (kws.length) { var X0 = grp[0].X0, X1 = u.X1; cand.push({ w: { t: t, X: (X0 + X1) / 2, Y: w.Y, X0: X0, X1: X1, Y0: Math.min(w.Y0, u.Y0), Y1: Math.max(w.Y1, u.Y1), h: w.h, c: 1 }, X: (X0 + X1) / 2, Y: w.Y, kws: kws, grp: 1 }); }
+        }
+      });
+    }
+    cand.sort(function (a, b) { return a.X - b.X; });
     /* numéros de colonnes imprimés (carnet militaire : 1 à 14 sous l'en-tête) */
     if (tpl.cols.some(function (c) { return c.no; })) {
       ws.forEach(function (w) {
@@ -807,8 +843,12 @@ var GRID = (function () {
             var cur = (r._cells || {})[k] || 0, want = cur + diff;
             if (want <= 0 || want > CIVMAX) return;
             if (cur && (r._calt[k] || []).indexOf(want) >= 0) fx.push([r, want, 'chiffre corrigé par le total de la page']);
-            else if (!cur && r._cbad && r._cbad[k]) fx.push([r, want, 'case illisible : déduite du total de la page']);
+            else if (!cur && ((r._cbad && r._cbad[k]) || !r.totalTime)) fx.push([r, want, 'case illisible : déduite du total de la page', 1]);
           });
+          /* une case manquante ne se déduit que si c'est la seule de la page ; un chiffre corrigé, que s'il est seul candidat */
+          var miss = fx.filter(function (f) { return f[3]; });
+          if (miss.length > 1) fx = fx.filter(function (f) { return !f[3]; });
+          if (miss.length === 1 && fx.length > 1) fx = miss;
           if (fx.length === 1) {
             var r = fx[0][0]; r._cells[k] = fx[0][1]; civApply(r, r._cells, r._c);
             r.uncertainFields = r.uncertainFields.filter(function (f) { return f !== k && !timeFlag(f); });
@@ -863,10 +903,11 @@ var GRID = (function () {
     var valid = rowsOut.length > 0 && dated >= Math.max(1, rowsOut.length * 0.5) && (dateFound || dated >= 3);
     /* Carnet militaire : le jour est dans la colonne, le mois et l'année en haut des pages. Illisibles → on demandera. */
     var days = rowsOut.filter(function (r) { return /^\s*\S{1,3}\s*$/.test(r.dateRaw || ''); }).length;
-    var needDate = !valid && tpl.dayOnly && rowsOut.length > 0 && days >= rowsOut.length * 0.5 && (!ctx.month || !ctx.year);
+    var ddmm = rowsOut.filter(function (r) { return /^\D*\d{1,2}\s*[\/.\-1]\s*\d{1,2}\D*$/.test(r.dateRaw || ''); }).length;
+    var needDate = !valid && rowsOut.length > 0 && ((tpl.dayOnly && days >= rowsOut.length * 0.5 && (!ctx.month || !ctx.year)) || (!ctx.year && ddmm >= rowsOut.length * 0.5));
     return {
       ok: valid, needDate: needDate, seen: seen,
-      why: valid ? '' : needDate ? 'mois ou année illisible en haut de la page' : (rowsOut.length ? 'pas de dates lisibles (ce n\'est peut-être pas une page de vols)' : 'aucune ligne de vol'), tpl: tpl.id, anchors: best.found, skew: ang,
+      why: valid ? '' : needDate ? (tpl.dayOnly ? 'mois ou année illisible en haut de la page' : 'année illisible en haut de la page') : (rowsOut.length ? 'pas de dates lisibles (ce n\'est peut-être pas une page de vols)' : 'aucune ligne de vol'), tpl: tpl.id, anchors: best.found, skew: ang,
       pagesSeen: pages.filter(Boolean).length, months: ctx,
       ex: { isLogbookPage: true, pageSide: 'full', logbookFormat: tpl.name, timeNotation: 'h:mm', pageYear: ctx.year || '',
         rows: rowsOut, printedTotals: printed, comment: 'lecture par positions (' + tpl.name + ', ' + best.found + ' en-têtes)' }
@@ -1011,6 +1052,10 @@ var GRID = (function () {
          mono ou multimoteur, jour ou nuit. La durée du vol est la somme de ces colonnes. */
       var ty = norm(c.type || '').replace(/[^A-Z0-9\- ]/g, ' ').replace(/\s+/g, ' ').trim();
       var rg = norm(c.reg || '').replace(/[^A-Z0-9\-]/g, '');
+      /* type et immatriculation écrits d'un trait (« APM20F-GRRH ») : un seul mot, rangé dans l'une ou l'autre case */
+      var cmp = (ty + rg).replace(/[^A-Z0-9]/g, ''), sp = cmp.match(/^([A-Z]{1,5}\d{1,4})F([A-Z0-9]{3,4})$/) || cmp.match(/^([A-Z]{1,5}\d{1,4})F([A-Z][A-Z0-9]{3})/);
+      if (!sp) sp = (ty + ' ' + rg).replace(/\s+/g, '').match(/^([A-Z]{1,5}\d{1,4})F-([A-Z0-9]{2,4})$/);
+      if (sp) { ty = sp[1]; rg = 'F' + sp[2]; }
       /* « APM20F » + « -GRRH » : le F de l'immatriculation collé au type */
       var mf = ty.match(/^(.*\d)\s*F\s*-?$/); if (mf && !/^F/.test(rg)) { ty = mf[1]; rg = 'F' + rg; }
       ty = ty.replace(/\s*-\s*$/, '');
@@ -1154,6 +1199,6 @@ var GRID = (function () {
     });
   }
 
-  return { VERSION: '6 déc. C', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
+  return { VERSION: '6 déc. D', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
 })();
 if (typeof module !== 'undefined') module.exports = GRID;
