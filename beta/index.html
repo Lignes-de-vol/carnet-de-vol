@@ -223,6 +223,26 @@ table.sheet.rt{min-width:620px} table.sheet.rt td{height:24px} table.sheet.rt tr
   body.bookpage .hint{display:none}
   body.bookpage .bkexit{display:block!important}
 }
+/* 📊 Tableau : toute la largeur de l'écran sur ordinateur, et téléphone en paysage plein écran */
+.lb td:first-child,.lb th:first-child{position:sticky;left:0;z-index:1} .lb th:first-child{z-index:3} .lb td:first-child{background:#fff;box-shadow:1px 0 0 var(--line)}
+.lb .rmk{display:inline-block;max-width:260px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+@media (min-width:900px){
+  body.tablepage #app{max-width:min(98vw,1900px)}
+  body.tablepage .lb{max-height:calc(100vh - 230px)}
+  body.tablepage .lb .rmk{max-width:none;white-space:normal;min-width:180px}
+  body.tablepage .lb table{font-size:12px} body.tablepage .lb th{padding:7px 5px} body.tablepage .lb td{padding:5px 5px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  body.tablepage header, body.tablepage nav{display:none!important}
+  body.tablepage{padding-bottom:0!important}
+  body.tablepage #app{max-width:none!important;padding:4px 6px!important;margin:0!important}
+  body.tablepage .seg{margin-bottom:4px!important} body.tablepage .seg button{padding:4px 8px;min-height:0}
+  body.tablepage #q, body.tablepage select{padding:4px 8px;min-height:0;font-size:13px}
+  body.tablepage .hint{display:none}
+  body.tablepage .lb{max-height:calc(100vh - 92px);border-radius:6px}
+  body.tablepage .lb table{font-size:9.8px} body.tablepage .lb th{font-size:9px;padding:5px 2px} body.tablepage .lb td{padding:3px 3px}
+  body.tablepage .lb .rmk{max-width:150px}
+}
 .bkexit{display:none;position:fixed;right:8px;bottom:8px;z-index:20;background:var(--leather);color:#f3d27c;border:0;border-radius:18px;padding:6px 12px;font:inherit;font-weight:700;font-size:12px;opacity:.85}
 .flipin-r{animation:flipR .3s ease-out} .flipin-l{animation:flipL .3s ease-out}
 @keyframes flipR{from{transform:translateX(40px);opacity:.2}to{transform:none;opacity:1}}
@@ -415,7 +435,7 @@ document.querySelectorAll('nav button').forEach(function(b){
   b.addEventListener('click', function(){ var v=b.getAttribute('data-v'); if(v==='new') openForm(null); else show(v); });
 });
 function show(v){
-  VIEW=v; window.scrollTo(0,0); document.body.classList.remove('bookpage');
+  VIEW=v; window.scrollTo(0,0); document.body.classList.remove('bookpage'); document.body.classList.remove('tablepage');
   document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===v); });
   render();
 }
@@ -508,17 +528,22 @@ var LCOLS=[
   {k:'arr',l:'Arrivée',f:function(f){ return esc((f.arrPlace||'')+(f.arrTime?' '+f.arrTime:'')); },s:function(f){ return f.arrPlace||''; },c:'l'},
   {k:'type',l:'Avion',f:function(f){ return '<b>'+esc(f.kind==='SIM'?'FSTD '+(f.simType||''):normType_(f.type))+'</b>'; },s:function(f){ return f.kind==='SIM'?'FSTD':normType_(f.type); },c:'l'},
   {k:'reg',l:'Immat.',f:function(f){ return esc(f.reg||''); },s:function(f){ return f.reg||''; },c:'l'},
+  {k:'acNum',l:'N° avion',f:function(f){ return esc(f.acNum||''); },s:function(f){ return f.acNum||''; },c:'l',opt:1},
   {k:'total',l:'Total',t:1,b:1},{k:'day',l:'Jour',t:1,g:function(f){ return f.kind==='SIM'?0:Math.max(0,(f.total||0)-(f.night||0)); }},
   {k:'night',l:'Nuit',t:1},{k:'ifr',l:'IFR',t:1,g:function(f){ return f.kind==='SIM'?0:ifrOf(f); }},{k:'simInst',l:'VSV capote',t:1},{k:'actInst',l:'VSV nuages',t:1},
   {k:'pic',l:'CdB',t:1},{k:'copi',l:'Copi',t:1},{k:'dual',l:'Double',t:1},{k:'instr',l:'Instr.',t:1},
-  {k:'ldgDay',l:'Att. J',n:1},{k:'ldgNight',l:'Att. N',n:1},{k:'drops',l:'Largages',n:1,secu:1},
+  {k:'xc',l:'Nav.',t:1,opt:1},{k:'fstd',l:'Simu',t:1,g:function(f){ return f.kind==='SIM'?(f.total||0):0; },opt:1},
+  {k:'ldgDay',l:'Att. J',n:1},{k:'ldgNight',l:'Att. N',n:1},{k:'appNo',l:'Appr.',n:1,opt:1},{k:'drops',l:'Largages',n:1,secu:1},
+  {k:'mission',l:'Mission',f:function(f){ return f.mission?esc(missionLabel(f.mission)):''; },s:function(f){ return f.mission||''; },c:'l',opt:1},
   {k:'fn',l:'Fonction',f:function(f){ return esc(f.kind==='SIM'?'FSTD':(FN[fnOf(f)]||'')); },s:function(f){ return fnOf(f); },c:'l'},
   {k:'picName',l:'Commandant',f:function(f){ return esc(f.picName||''); },s:function(f){ return f.picName||''; },c:'l'},
-  {k:'remarks',l:'Remarques',f:function(f){ return esc((f.remarks||'').slice(0,60)); },s:function(f){ return f.remarks||''; },c:'l'}];
+  {k:'remarks',l:'Remarques',f:function(f){ return '<span class="rmk">'+esc(f.remarks||'')+'</span>'; },s:function(f){ return f.remarks||''; },c:'l'}];
 function lval(c,f){ return c.g?c.g(f):c.s?c.s(f):(Number(f[c.k])||0); }
 function sortLog(k){ LSORT = LSORT.k===k ? {k:k,d:-LSORT.d} : {k:k,d:(k==='date'?-1:-1)}; renderLog(); }
 function renderLogTable(){
-  var cols=LCOLS.filter(function(c){ return !c.secu || secu(); }), list=logFilter();
+  var all=DATA.flights||[];
+  var cols=LCOLS.filter(function(c){ return (!c.secu || secu()) && (c.k==='total' || !(c.opt || c.t || c.n) || all.some(function(f){ return lval(c,f); })); }), list=logFilter();
+  document.body.classList.add('tablepage');
   var sc=cols.filter(function(c){ return c.k===LSORT.k; })[0]||cols[0];
   list.sort(function(a,b){ var x=lval(sc,a), y=lval(sc,b); return (x<y?-1:x>y?1:0)*LSORT.d; });
   var tot={}; cols.forEach(function(c){ if(c.t||c.n) tot[c.k]=0; });
@@ -533,7 +558,7 @@ function renderLogTable(){
   });
   h+='</tbody><tfoot><tr>'+cols.map(function(c,i){ return '<td class="'+(c.c||'')+'">'+(i===0?'TOTAL':(c.t?hm(tot[c.k]):c.n?tot[c.k]:''))+'</td>'; }).join('')+'</tr></tfoot></table></div>';
   if (list.length>LMAX) h+='<button class="btn sec" style="margin-top:8px" onclick="LMAX+=1000;renderLog()">Afficher '+Math.min(1000,list.length-LMAX)+' vol(s) de plus ('+(list.length-LMAX)+' restants)</button>';
-  h+='<div class="hint" style="margin-top:6px">Les totaux en bas portent sur les vols filtrés (sans les reports du carnet précédent : voir 📊 Bilan).</div>';
+  h+='<div class="hint" style="margin-top:6px">Les totaux en bas portent sur les vols filtrés (sans les reports du carnet précédent : voir 📊 Bilan). Sur téléphone, tourne-le en paysage pour voir tout le tableau.</div>';
   $('app').innerHTML=h; bindQ();
 }
 /* =========================================================== Carnet feuilleté (mêmes pages que le PDF) */
@@ -619,7 +644,7 @@ function bookSwipe(el){
 }
 function bindQ(){ var qi=$('q'); if(!qi) return; qi.addEventListener('input', function(){ FILTER=qi.value; LMAX=400; var pos=qi.selectionStart; renderLog(); var n=$('q'); n.focus(); try{n.setSelectionRange(pos,pos);}catch(e){} }); }
 function renderLog(){
-  document.body.classList.remove('bookpage');
+  document.body.classList.remove('bookpage'); document.body.classList.remove('tablepage');
   if (LOGMODE==='table') return renderLogTable();
   if (LOGMODE==='book') return renderBook();
   var list=logFilter(), q=FILTER.toLowerCase();
@@ -907,7 +932,7 @@ function openForm(id, fromReview){
   LINK = {}; FN_MANUAL = false;
   if (f){ ['night','ifr','xc'].forEach(function(k){ if (EDIT[k] && EDIT[k]===EDIT.total) LINK[k]=true; });
     var exp=fnSplit(EDIT.fn, EDIT.total); ['pic','copi','dual','instr'].forEach(function(k){ if((EDIT[k]||0)!==exp[k]) FN_MANUAL=true; }); }
-  VIEW='form'; window.scrollTo(0,0); document.body.classList.remove('bookpage');
+  VIEW='form'; window.scrollTo(0,0); document.body.classList.remove('bookpage'); document.body.classList.remove('tablepage');
   document.querySelectorAll('nav button').forEach(function(b){ b.classList.remove('on'); });
   render();
 }
@@ -1381,7 +1406,9 @@ async function readPage(img, src){
   var parts=[{inline_data:{mime_type:img.mime, data:img.b64}}, {text:READER.prompt+contextText()}];
   var ex=await callGemini(parts), passes=1;
   var side=(ex.pageSide||'').toLowerCase();
-  if (side==='left' || side==='right' || ex.isLogbookPage===false) return {ex:ex, passes:1};
+  /* l'IA n'y voit pas une page de carnet (scan tourné, ancien modèle…) : le lecteur intégré tente sa chance */
+  if (ex.isLogbookPage===false){ try { var fr=await readPageFree(img, src); if (fr && fr.ex && fr.ex.isLogbookPage!==false) return fr; } catch(e){ if (e && (e.quotaDay || e.fatal)) throw e; } return {ex:ex, passes:1}; }
+  if (side==='left' || side==='right') return {ex:ex, passes:1};
   var chk=await api('dryRun', {extraction:ex, ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}});
   var needs = chk.status==='ok' && (chk.totalCheck==='écart' || chk.toReview>0 || chk.avgConf<0.75);
   if (!needs) return {ex:ex, passes:1, chk:chk};
@@ -1419,6 +1446,14 @@ async function visionWords(img){
   IMP.visionUsed=j.utilisees+' / '+j.plafond;
   return {words:j.words, W:cv.width, H:cv.height};
 }
+/* Page de PDF faite d'une image (scan) : une image couvre l'essentiel de la page */
+async function isScannedPage(pdf, i){
+  try {
+    var page=await pdf.getPage(i), ops=await page.getOperatorList(), O=pdfjsLib.OPS, n=0;
+    for (var j=0;j<ops.fnArray.length;j++){ var f=ops.fnArray[j]; if (f===O.paintImageXObject || f===O.paintJpegXObject || f===O.paintInlineImageXObject) n++; }
+    return n>0 && n<=4;
+  } catch(e){ return false; }
+}
 async function readPageFree(img, src){
   var tries=[], nat;
   try {
@@ -1428,13 +1463,38 @@ async function readPageFree(img, src){
       nat=await GRID.pdfWords(page, img.canvas.width/page.getViewport({scale:1}).width);
       if (nat.words.length>=40) tries.push(await tryWords('texte du PDF', nat.words, nat.W, nat.H));
     }
-    /* PDF numérique (texte exact) : ni Tesseract ni Cloud Vision ne feraient mieux → on s'arrête là, sans consommer de lecture */
-    if (tries.length) { var t0=tries[0]; if (t0.g.ok || t0.g.recap) return t0.g.ok ? (t0.g.ex.comment+=' · texte du PDF', {ex:t0.g.ex, passes:1, chk:t0.chk}) : {ex:t0.g.ex, passes:1};
-      throw new Error('page non lue : '+(t0.g.why||'rien de lisible')+' [texte du PDF]'); }
+    /* PDF numérique (texte exact) : ni Tesseract ni Cloud Vision ne feraient mieux → on s'arrête là, sans consommer de lecture.
+       Mais un SCAN (Adobe Scan, imprimante…) cache souvent sous l'image une couche de texte reconnue à la va-vite, inutilisable
+       pour l'écriture à la main : dans ce cas on lit l'image elle-même. */
+    var scanned = src && src.pdf ? await isScannedPage(src.pdf, src.p) : false;
+    if (tries.length){ var t0=tries[0];
+      if (t0.g.ok){ t0.g.ex.comment+=' · texte du PDF'; return {ex:t0.g.ex, passes:1, chk:t0.chk}; }
+      if (!scanned){ if (t0.g.recap) return {ex:t0.g.ex, passes:1}; throw new Error('page non lue : '+(t0.g.why||'rien de lisible')+' [texte du PDF]'); }
+      tries=[];   /* couche de texte du scan sans valeur : oubliée */
+    }
     if (!tries.length || tries[0].score<0){
       setStatus('Lecture par l\'outil (texte imprimé)…');
-      nat=await GRID.tessWords(img.canvas, function(p){ setStatus('Lecture par l\'outil… '+Math.round(p*100)+' %'); });
-      tries.push(await tryWords('lecture de l\'outil', nat.words, nat.W, nat.H));
+      var onP=function(p){ setStatus('Lecture par l\'outil… '+Math.round(p*100)+' %'); };
+      nat=await GRID.tessWords(img.canvas, onP);
+      var tw=await tryWords('lecture de l\'outil', nat.words, nat.W, nat.H);
+      tries.push(tw);
+      /* page tournée d'un quart de tour (carnet scanné en travers) : l'outil ne lit que le texte droit → on essaie à 90° et 270° */
+      if (!tw.g.ok && (tw.g.anchors||0)<6){
+        var cv=img.canvas, W0=cv.width, H0=cv.height;
+        for (var k of [1,3]){
+          if (IMP.stop) break;
+          setStatus('Page peut-être tournée : nouvel essai à '+(k*90)+'°…');
+          var r=document.createElement('canvas'); r.width=H0; r.height=W0;
+          var x=r.getContext('2d'); x.translate(k===1?r.width:0, k===1?0:r.height); x.rotate(k*Math.PI/2); x.drawImage(cv,0,0);
+          var ws=(await GRID.tessWords(r, onP)).words;
+          /* mots ramenés dans le repère de l'image d'origine (coins dans le sens d'écriture : le lecteur remet la page droite) */
+          var back=k===1 ? function(q){ return [q[1], H0-q[0]]; } : function(q){ return [W0-q[1], q[0]]; };
+          ws=ws.map(function(w){ return {t:w.t, c:w.c, v:w.v.map(back)}; });
+          var tr=await tryWords('lecture de l\'outil (page tournée)', ws, W0, H0);
+          tries.push(tr);
+          if (tr.g.ok || (tr.g.anchors||0)>=6) break;
+        }
+      }
     }
   } catch(e){ if (e && (e.quotaDay||e.fatal)) throw e; }
   var best=tries.slice().sort(function(a,b){ return b.score-a.score; })[0];

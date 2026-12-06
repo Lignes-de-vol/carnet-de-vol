@@ -72,6 +72,37 @@ var GRID = (function () {
       { k: 'app', p: 1, x: 0.73, kind: 'text', kw: ['APPR.', 'APPR', 'APCH'] },
       { k: 'drops', p: 1, x: 0.76, kind: 'int', kw: ['DROPS', 'LARGAGES'] },
       { k: 'remarks', p: 1, x: 0.88, kind: 'text', kw: ['REMARKS', 'REMARQUES', 'ENDORSEMENTS', 'APPOSITIONS'], core: 1 }
+    ] },
+    /* Ancien carnet civil français (modèle DGAC) : une année par double page, heures rangées par fonction
+       (double / commandant de bord / copilote), mono ou multimoteur, jour ou nuit. */
+    { id: 'civ', name: 'Carnet civil (DGAC)', cols: [
+      { k: 'date', p: 0, x: 0.06, kind: 'date', kw: ['DATE'], core: 1 },
+      { k: 'type', p: 0, x: 0.13, kind: 'text', kw: ['TYPE'], core: 1 },
+      { k: '_acft', p: 0, x: 0.165, kind: 'anchor', kw: ['AERONEF'] },
+      { k: 'reg', p: 0, x: 0.20, kind: 'reg', kw: ['IMMATRI', 'IMMATRI-', 'IMMATRICULATION', 'IMMAT'], core: 1 },
+      { k: 'fn', p: 0, x: 0.28, kind: 'text', kw: ['FONTION', 'FONCTION'], core: 1 },
+      { k: 'nature', p: 0, x: 0.445, kind: 'text', kw: ['NATURE'], core: 1 },
+      { k: 'ceJ', p: 0, x: 0.607, kind: 'dur', kw: ['JOUR'], core: 1 },
+      { k: '_crew', p: 0, x: 0.64, kind: 'anchor', kw: ['MEMBRE', "D'EQUIPAGE", 'EQUIPAGE'] },
+      { k: 'ceN', p: 0, x: 0.677, kind: 'dur', kw: ['NUIT'], core: 1 },
+      { k: 'sDblJ', p: 0, x: 0.74, kind: 'dur', kw: ['DOUBLE'], core: 1 },
+      { k: 'sCdtJ', p: 0, x: 0.797, kind: 'dur', kw: ['CDT'], core: 1 },
+      { k: '_mono', p: 0, x: 0.866, kind: 'anchor', kw: ['MONOMOTEURS', 'MONOMOTEUR'] },
+      { k: 'sDblN', p: 0, x: 0.867, kind: 'dur', kw: ['DOUBLE'], core: 1 },
+      { k: 'sCdtN', p: 0, x: 0.928, kind: 'dur', kw: ['CDT'], core: 1 },
+      { k: 'mDblJ', p: 1, x: 0.042, kind: 'dur', kw: ['DOUBLE'], core: 1 },
+      { k: 'mCdtJ', p: 1, x: 0.103, kind: 'dur', kw: ['CDT'], core: 1 },
+      { k: 'mCopJ', p: 1, x: 0.175, kind: 'dur', kw: ['CO-PILOTE', 'COPILOTE'], core: 1 },
+      { k: '_multi', p: 1, x: 0.23, kind: 'anchor', kw: ['MULTIMOTEURS', 'MULTIMOTEUR'] },
+      { k: 'mDblN', p: 1, x: 0.237, kind: 'dur', kw: ['DOUBLE'], core: 1 },
+      { k: 'mCdtN', p: 1, x: 0.297, kind: 'dur', kw: ['CDT'], core: 1 },
+      { k: 'mCopN', p: 1, x: 0.365, kind: 'dur', kw: ['CO-PILOTE', 'COPILOTE'], core: 1 },
+      { k: 'ifrDbl', p: 1, x: 0.429, kind: 'dur', kw: ['DOUBLE'], core: 1 },
+      { k: '_ifr', p: 1, x: 0.46, kind: 'anchor', kw: ['INSTRUMENTS'] },
+      { k: 'ifrPil', p: 1, x: 0.497, kind: 'dur', kw: ['PILOTE'], core: 1 },
+      { k: 'sim', p: 1, x: 0.56, kind: 'dur', kw: ['SIMULATION', 'SIMU-', 'SIMU', 'LATION'], core: 1 },
+      { k: 'arr', p: 1, x: 0.613, kind: 'int', kw: ['ARRIVEES', 'ARRIVEE'], core: 1 },
+      { k: 'obs', p: 1, x: 0.77, kind: 'text', kw: ['OBSERVATIONS'], core: 1 }
     ] }
   ];
   var MONTHS = ['JANV', 'FEV', 'MARS', 'AVR', 'MAI', 'JUIN', 'JUIL', 'AOUT', 'SEPT', 'OCT', 'NOV', 'DEC'];
@@ -337,12 +368,53 @@ var GRID = (function () {
       if (!out.year && /^(19[5-9]\d|20[0-4]\d)$/.test(fixDigits(w.t).replace(/\s/g, ''))) out.year = fixDigits(w.t).replace(/\s/g, '');
       if (!out.month && w.X < mid + W * 0.05) out.month = monthOf(w.t);
     });
+    /* ancien carnet civil : « ANNÉE 20 » imprimé, puis « 03 » écrit à la main (ou « 2003 » d'un seul mot) */
+    if (!out.year) ws.forEach(function (w) {
+      if (out.year || w.Y > top || !/^ANNEE/.test(key(w.t))) return;
+      var tail = key(w.t).slice(5) + ' ' + ws.filter(function (u) { return u !== w && u.X0 > w.X0 && u.X0 < w.X1 + (w.X1 - w.X0) * 2.5 && Math.abs(u.Y - w.Y) < Math.max(u.h, w.h) * 0.9; })
+        .sort(function (a, b) { return a.X - b.X; }).map(function (u) { return u.t; }).join(' ');
+      var dg = fixDigits(tail).replace(/[^0-9]/g, '');
+      if (/^(19[5-9]\d|20[0-4]\d)/.test(dg)) out.year = dg.slice(0, 4);
+      else if (/^\d{2}$/.test(dg) && dg !== '20' && dg !== '19') out.year = (Number(dg) > 50 ? '19' : '20') + dg;
+    });
     if (!out.month) ws.forEach(function (w) { if (w.Y > top || out.month) return; var k = key(w.t); for (var i = 0; i < 12; i++) if (k === MONTHS_EN[i] || k === MONTHS[i]) out.month = i + 1; });
     return out;
   }
 
+  /* Page tournée d'un quart de tour ou à l'envers (scan en portrait d'un carnet posé en travers) : le sens d'écriture des mots
+     (coin 0 → coin 1) dit dans quel sens la tourner. Renvoie les mots remis droits, la nouvelle taille et la conversion inverse. */
+  function upright(words, W, H) {
+    var bins = [0, 0, 0, 0];
+    words.forEach(function (w) {
+      if (!w || !w.v || String(w.t || '').trim().length < 3) return;
+      var dx = w.v[1][0] - w.v[0][0], dy = w.v[1][1] - w.v[0][1], L = Math.hypot(dx, dy); if (L < 1) return;
+      var b = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy < 0 ? 1 : 3);   /* 0 droite, 1 vers le haut, 2 à l'envers, 3 vers le bas */
+      bins[b] += Math.min(L, 400);
+    });
+    var tot = bins[0] + bins[1] + bins[2] + bins[3], best = bins.indexOf(Math.max.apply(null, bins));
+    if (!tot || best === 0 || bins[best] < tot * 0.5) return null;
+    var f = best === 1 ? function (p) { return [H - p[1], p[0]]; } : best === 3 ? function (p) { return [p[1], W - p[0]]; } : function (p) { return [W - p[0], H - p[1]]; };
+    var inv = best === 1 ? function (p) { return [p[1], H - p[0]]; } : best === 3 ? function (p) { return [W - p[1], p[0]]; } : function (p) { return [W - p[0], H - p[1]]; };
+    return { rot: [0, 90, 180, 270][best], W: best === 2 ? W : H, H: best === 2 ? H : W, inv: inv,
+      words: words.map(function (w) { var o = {}; for (var k in w) o[k] = w[k]; o.v = w.v.map(f); return o; }) };
+  }
+
   function read(words, W, H, opt) {
     opt = opt || {};
+    var up = opt.noRotate ? null : upright(words, W, H);
+    if (up) {
+      var o2 = {}; for (var k0 in opt) o2[k0] = opt[k0]; o2.noRotate = true;
+      var res = read(up.words, up.W, up.H, o2);
+      /* cadres des lignes ramenés sur l'image d'origine (zoom de vérification) */
+      ((res.ex && res.ex.rows) || []).forEach(function (r) {
+        if (!r.box) return;
+        var a = up.inv([r.box[1] / 1000 * up.W, r.box[0] / 1000 * up.H]), b = up.inv([r.box[3] / 1000 * up.W, r.box[2] / 1000 * up.H]);
+        r.box = [Math.round(Math.min(a[1], b[1]) / H * 1000), Math.round(Math.min(a[0], b[0]) / W * 1000), Math.round(Math.max(a[1], b[1]) / H * 1000), Math.round(Math.max(a[0], b[0]) / W * 1000)];
+      });
+      res.rotated = up.rot;
+      if (res.ex && res.ex.comment) res.ex.comment += ' · page tournée de ' + up.rot + '°';
+      return res;
+    }
     var ws = prep(words);
     var allT = words.map(function (w) { return key(w.t); }).join(' ');
     if (/RECAPITULATION|RECAPITULATIF|BILANANNUEL/.test(allT.replace(/ /g, '')) && (words.map(function (w) { return w.t; }).join(' ').match(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g) || []).length < 3)
@@ -409,7 +481,7 @@ var GRID = (function () {
       }
       /* sous-titres imprimés encore sous les mots-clés reconnus (« (dd/mm/yy) », « Dual », « Instructor »…) : ils font partie de l'en-tête */
       if (!nums.length && anc.length) {
-        var hh = median(anc.map(function (w) { return w.h; })) || 10, HDRW = /^(\(|\)|\/|-|DD|MM|YY|AA|JJ|DATE|TYPE|TIME|SESSION|NIGHT|DAY|DUAL|INSTRUCTOR|INSTRUCTEUR|COMMAND|PILOT|PILOTIN|IN|CO|COPILOT|COPILOTE|IFR|NUIT|JOUR|TOTAL|OF|PLACE|LIEU|HEURE|MAKE|MODEL|VARIANT|REGISTRATION|NAME|COMMANDANT|DE|BORD|DOUBLE|COMMANDE|FLIGHT|LANDINGS|REMARKS|SE|ME|APCH|APPROACH)$/;
+        var hh = median(anc.map(function (w) { return w.h; })) || 10, HDRW = /^(\(|\)|\/|-|DD|MM|YY|AA|JJ|DATE|TYPE|TIME|SESSION|NIGHT|DAY|DUAL|INSTRUCTOR|INSTRUCTEUR|COMMAND|PILOT|PILOTIN|IN|CO|COPILOT|COPILOTE|IFR|NUIT|JOUR|TOTAL|OF|PLACE|LIEU|HEURE|MAKE|MODEL|VARIANT|REGISTRATION|NAME|COMMANDANT|DE|BORD|DOUBLE|COMMANDE|FLIGHT|LANDINGS|REMARKS|SE|ME|APCH|APPROACH|CDT|PILOTE|COPILOTE|CULATION|IMMATRICULATION|REPORTS|A|AU|VOL)$/;
         for (var it = 0; it < 4; it++) {
           var low = ws.filter(function (w) { return w.X >= xL && w.X <= xR && w.c >= 0.8 && w.h <= hh * 1.6 && w.Y0 < y0 + hh * 0.9 && w.Y1 > y0 && HDRW.test(key(w.t).replace(/[^A-Z]/g, '') || w.t); });
           if (!low.length) break;
@@ -474,7 +546,25 @@ var GRID = (function () {
       });
       /* totaux imprimés en bas de page (EASA : « TOTAL DE LA PAGE / TOTAL THIS PAGE ») */
       var printed = {};
-      var fref = forcedEnd ? { Y0: forcedEnd + 2, Y1: forcedEnd + 2 + hMed, h: hMed } : foot;
+      if (tpl.id === 'civ') {
+        /* « Totaux à reporter » (et « Reports » en haut) : total écrit de chaque colonne d'heures de pilote */
+        var colSum = function (ref, lo, hi) {
+          var tw = ws.filter(function (w) { return w.Y > ref.Y0 - ref.h * lo && w.Y < ref.Y1 + ref.h * hi && w.X >= xL && w.X <= xR; }), tot = 0, any = false;
+          cols.forEach(function (o) {
+            if (!/^[sm](Dbl|Cdt|Cop)[JN]$/.test(o.c.k)) return;
+            var t = tw.filter(function (w) { var X = w.X - shiftAt(w.X, w.Y, drift); return X >= o.L && X < o.R; }).sort(function (a, b) { return a.X - b.X; }).map(function (w) { return w.t; }).join(' ');
+            var d = dur(t, 99999), x = /^(\d+):(\d{2})$/.exec(d); if (x) { tot += Number(x[1]) * 60 + Number(x[2]); any = true; }
+          });
+          return any ? tot : null;
+        };
+        var tx = ws.filter(function (w) { return /^TOTAUX$/.test(key(w.t)) && w.X >= xL && w.X <= xR && w.Y > y0; }).sort(function (a, b) { return a.Y - b.Y; })[0];
+        var rp = ws.filter(function (w) { return /^REPORTS?$/.test(key(w.t)) && w.X >= xL && w.X <= xR && w.Y < y0 + hMed; })[0];
+        if (tx) {
+          var tT = colSum(tx, 1.3, 1.6), tR = rp ? colSum(rp, 0.8, 1.2) : null;
+          if (tT != null && tT - (tR || 0) > 0) { var pv = tT - (tR || 0); printed.pageTotalTime = Math.floor(pv / 60) + ':' + String(pv % 60).padStart(2, '0'); }
+        }
+      }
+      var fref = tpl.id === 'civ' ? null : forcedEnd ? { Y0: forcedEnd + 2, Y1: forcedEnd + 2 + hMed, h: hMed } : foot;
       if (fref) {
         var fws = ws.filter(function (w) { return w.Y > fref.Y0 - fref.h && w.Y < fref.Y1 + fref.h * 1.2 && w.X >= xL - gap && w.X <= xR; })
           .map(function (w) { var o2 = Object.create(w); o2.X = w.X - shiftAt(w.X, w.Y, drift); return o2; });
@@ -569,6 +659,14 @@ var GRID = (function () {
         else if (pv) { r.date = pv; r.yearSource = 'page'; r.uncertainFields.push('date (déduite)'); }
       });
     }
+    if (tpl.id === 'civ' && rowsOut.length >= 3) {
+      /* même avion sur plusieurs lignes : une immatriculation à une lettre près de la plus fréquente est corrigée */
+      ['registration', 'aircraftType'].forEach(function (f) {
+        var cnt = {}; rowsOut.forEach(function (r) { if (r[f]) cnt[r[f]] = (cnt[r[f]] || 0) + 1; });
+        var maj = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0];
+        if (maj && cnt[maj] >= 3) rowsOut.forEach(function (r) { if (r[f] && r[f] !== maj && (cnt[r[f]] || 0) <= 1 && r[f].length === maj.length && lev(r[f], maj) === 1) r[f] = maj; });
+      });
+    }
     if (tpl.id !== 'mil') rowsOut.forEach(function (r, i) {
       if (r.date) return;
       var nums = String(r.dateRaw || '').match(/\d+/g) || [], pv = null;
@@ -621,7 +719,7 @@ var GRID = (function () {
         r.totalConfirmed = true;
       });
     }
-    rowsOut.forEach(function (r, i) { r.line = i + 1; delete r._rt; delete r._alt; });
+    rowsOut.forEach(function (r, i) { r.line = i + 1; delete r._rt; delete r._alt; delete r._cells; });
     if (!rowsOut.length && ws.some(function (w) { return /^(BILAN|TOTAL|TOTAUX|REPORT)$/.test(key(w.t)); }))
       return { ok: false, recap: true, why: 'page sans vol (seulement le bilan / total du mois)', tpl: tpl.id, anchors: best.found,
         ex: { isLogbookPage: false, rows: [], comment: 'page sans vol : seulement le bilan / total du mois' } };
@@ -773,6 +871,57 @@ var GRID = (function () {
       if (minOnly('dayTime') && (!c.total || minOnly('total'))) { o.uncertainFields.push('totalTime (chiffre des heures illisible)'); o._pen += 0.2; }
       if (o.remarks) o.remarks = o.remarks.replace(/^AMV (\d{2,})( · )?/, '');
       if (!o.date && !o.aircraftType && !o.totalTime) return null;
+    } else if (tpl.id === 'civ') {
+      /* Ancien carnet civil : chaque heure est rangée dans la colonne de sa fonction (double, commandant de bord, copilote),
+         mono ou multimoteur, jour ou nuit. La durée du vol est la somme de ces colonnes. */
+      o.aircraftType = norm(c.type || '').replace(/[^A-Z0-9\- ]/g, '').replace(/\s+/g, ' ').trim();
+      if (/^[A-Z]{2,4} \d{1,4}$/.test(o.aircraftType)) o.aircraftType = o.aircraftType.replace(' ', '');
+      var rg = norm(c.reg || '').replace(/[^A-Z0-9\-]/g, '');
+      var L2 = { '0': 'O', '1': 'I', '2': 'Z', '5': 'S', '6': 'G', '8': 'B', '4': 'A', '7': 'T' };
+      var fr = rg.match(/^F-?([A-Z0-9]{4})$/);   /* immatriculation française : F + 4 lettres (« F-6RRH » → F-GRRH) */
+      if (fr) rg = 'F-' + fr[1].replace(/[0-9]/g, function (d) { return L2[d] || d; });
+      o.registration = rg;
+      var fn = norm(c.fn || '').replace(/[^A-Z]/g, '');
+      o.functionRaw = /^E?P$|^EL|^EP/.test(fn) ? (fn.charAt(0) === 'E' ? 'EP' : 'P') : (fn || '');
+      var mnC = function (t) { var x = String(t || '').match(/^(\d+):(\d{2})$/); return x ? Number(x[1]) * 60 + Number(x[2]) : 0; };
+      var hmC = function (v) { return Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0'); };
+      var V = {};
+      ['ceJ', 'ceN', 'sDblJ', 'sCdtJ', 'sDblN', 'sCdtN', 'mDblJ', 'mCdtJ', 'mCopJ', 'mDblN', 'mCdtN', 'mCopN', 'ifrDbl', 'ifrPil', 'sim'].forEach(function (k) {
+        if (!c[k]) return;
+        var t = String(c[k]).trim();
+        /* tampon, signature ou note écrite en travers (« le 10 juillet 2003 autorisé… ») : ce n'est pas une heure */
+        if (/[A-GI-Za-gi-zÀ-ÿ]{2,}/.test(t) || /\d{5,}/.test(t.replace(/[\s\-]/g, '')) || /\d{2,}-\d/.test(t)) return;
+        var v = dur(t, 14);
+        /* « 0H50 » mal coupé : on essaie les derniers morceaux (le premier mot est souvent un reste de la case voisine) */
+        if (v.charAt(0) === '?') { var tk = t.split(/\s+/); for (var n = tk.length - 1; n >= 1 && v.charAt(0) === '?'; n--) v = dur(tk.slice(-n).join(' '), 14); }
+        if (v.charAt(0) === '?') { bad(k, 0.15); return; }
+        if (mnC(v) < 5) return;   /* trait, point, trace d'encre */
+        V[k] = mnC(v);
+      });
+      var sum = function (ks) { return ks.reduce(function (a, k) { return a + (V[k] || 0); }, 0); };
+      var dual = sum(['sDblJ', 'sDblN', 'mDblJ', 'mDblN']), pic = sum(['sCdtJ', 'sCdtN', 'mCdtJ', 'mCdtN']), cop = sum(['mCopJ', 'mCopN']);
+      var night = sum(['sDblN', 'sCdtN', 'mDblN', 'mCdtN', 'mCopN', 'ceN']), crew = sum(['ceJ', 'ceN']);
+      var multi = sum(['mDblJ', 'mCdtJ', 'mCopJ', 'mDblN', 'mCdtN', 'mCopN']), mono = sum(['sDblJ', 'sCdtJ', 'sDblN', 'sCdtN']);
+      var tot = dual + pic + cop;
+      if (dual) o.dualTime = hmC(dual);
+      if (pic) o.picTime = hmC(pic);
+      if (cop) o.copilotTime = hmC(cop);
+      if (tot) { o.totalTime = hmC(tot); o.category = multi > mono ? 'ME' : 'SE'; if (!o.functionRaw) o.functionRaw = dual >= pic && dual >= cop ? 'EP' : cop > pic ? 'COP' : 'P'; }
+      else if (crew) { o.totalTime = hmC(crew); o.functionRaw = 'PAX'; }
+      if (night) o.nightTime = hmC(night);
+      if (o.totalTime && night < mnC(o.totalTime)) o.dayTime = hmC(mnC(o.totalTime) - night);
+      var ifr = sum(['ifrDbl', 'ifrPil']); if (ifr) { o.ifrTime = hmC(ifr); o.actualInstrumentTime = o.ifrTime; }
+      if (c.arr && int(c.arr)) o.approaches = int(c.arr);
+      if (V.sim && !tot && !crew) { o.isSimulator = true; o.simulatorType = o.aircraftType || ''; o.simulatorTime = hmC(V.sim); o.totalTime = o.simulatorTime; }
+      if (o.totalTime && !o.isSimulator) o.landingsDay = '1';
+      var rem = [];
+      if (crew && !tot) rem.push("membre d'équipage");
+      if (c.nature) rem.push(String(c.nature).replace(/\s+/g, ' ').trim());
+      var ob = norm(c.obs || '').replace(/\s+/g, ' ').match(/\b(?:VOL\s+)?(SOLO|LACHER|LACHE|BREVET|TEST|CONTROLE|EXAMEN)\b[A-Z ]*/);
+      if (ob) rem.push(ob[0].replace(/\s+[A-Z]{1,2}\s*$/, '').trim().toLowerCase());
+      o.remarks = rem.join(' · ');
+      o._cells = V;
+      if (!o.date && !o.aircraftType && !o.totalTime) return null;
     } else {
       o.depPlace = icao(c.depPlace); o.arrPlace = icao(c.arrPlace);
       o.depTime = tod(c.depTime || ''); o.arrTime = tod(c.arrTime || '');
@@ -882,6 +1031,6 @@ var GRID = (function () {
     });
   }
 
-  return { VERSION: '5 déc. E', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
+  return { VERSION: '6 déc. A', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
 })();
 if (typeof module !== 'undefined') module.exports = GRID;
