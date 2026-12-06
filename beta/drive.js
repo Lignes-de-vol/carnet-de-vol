@@ -367,6 +367,22 @@ var SERVER = {
     });
     return out;
   },
+  getPageWords: function (id) { return readBlob(id).then(function (b) { return b.text(); }).then(function (t) { return JSON.parse(t); }); },
+  /* relecture d'une page déjà importée avec le lecteur actuel, à partir des mots gardés : ses lignes « à vérifier » sont remplacées */
+  reingestPage: function (p) {
+    var srcOf = function (f) { try { return typeof f.src === 'string' ? JSON.parse(f.src) : (f.src || {}); } catch (e) { return {}; } };
+    var before = STORE.review.length;
+    STORE.review = STORE.review.filter(function (f) { return srcOf(f).img !== p.img; });
+    var o = readerSettings();
+    var res = processExtraction_(p.extraction || {}, { lastDate: (p.ctx && p.ctx.lastDate) || '', defaultYear: (p.ctx && p.ctx.defaultYear) || '',
+      today: todayParis(), threshold: o.threshold, pilotName: o.pilotName, picSelf: o.picSelf, instrAsPic: o.instrAsPic,
+      existing: STORE.flights.concat(STORE.review), src: { img: p.img, words: p.words || '', file: p.file || '', page: p.page || '' } });
+    var now = nowIso();
+    res.toAdd.forEach(function (f) { f.id = uuid(); f.updated = now; STORE.flights.push(f); });
+    res.toReview.forEach(function (f) { f.id = uuid(); f.updated = now; STORE.review.push(f); });
+    STORE.imports.forEach(function (r) { if (r.img === p.img) { r.added = (r.added || 0) + res.toAdd.length; r.review = res.toReview.length; r.v = typeof GRID !== 'undefined' ? GRID.VERSION : ''; r.updated = now; } });
+    return persist().then(function () { return { removed: before - (STORE.review.length - res.toReview.length), added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes }; });
+  },
   importLog: function (limit) { return STORE.imports.slice(-1 * (limit || 200)).reverse(); },
   geminiServer: function () { return { status: 0, text: 'Appel à l\'IA impossible depuis ce navigateur (réseau ou bloqueur).' }; },
   dryRun: function (p) {
@@ -382,17 +398,27 @@ var SERVER = {
       return uploadNew(String(p.fileName || 'page').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[\\\/:*?"<>|]+/g, '_').slice(0, 80) + (p.pageNo ? ' - p' + p.pageNo : '') + '.' + ext, b.type, b, f.id)
         .then(function (r) { return r.id; });
     }).catch(function () { return ''; }) : Promise.resolve('');
-    return save.then(function (imgId) {
+    /* les mots lus (Cloud Vision ou l'outil) sont gardés à côté de l'image : un futur lecteur pourra relire la page sans nouvel appel */
+    var saveW = function () {
+      if (!p.words || !p.words.words || !p.words.words.length) return Promise.resolve('');
+      return subFolder('archives', 'Archives importées').then(function (f) {
+        var b = new Blob([JSON.stringify(p.words)], { type: 'application/json' });
+        return uploadNew(String(p.fileName || 'page').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[\\\/:*?"<>|]+/g, '_').slice(0, 80) + (p.pageNo ? ' - p' + p.pageNo : '') + ' - mots lus.json', 'application/json', b, f.id)
+          .then(function (r) { return r.id; });
+      }).catch(function () { return ''; });
+    };
+    return save.then(function (imgId) { return saveW().then(function (wId) { return [imgId, wId]; }); }).then(function (ids) {
+      var imgId = ids[0], wId = ids[1];
       var o = readerSettings();
       var res = processExtraction_(p.extraction || {}, { lastDate: (p.ctx && p.ctx.lastDate) || '', defaultYear: (p.ctx && p.ctx.defaultYear) || '',
         today: todayParis(), threshold: o.threshold, pilotName: o.pilotName, picSelf: o.picSelf, instrAsPic: o.instrAsPic,
-        existing: STORE.flights.concat(STORE.review), src: { img: imgId, file: p.fileName || '', page: p.pageNo || '' } });
+        existing: STORE.flights.concat(STORE.review), src: { img: imgId, words: wId, file: p.fileName || '', page: p.pageNo || '' } });
       var now = nowIso();
       res.toAdd.forEach(function (f) { f.id = uuid(); f.updated = now; STORE.flights.push(f); });
       res.toReview.forEach(function (f) { f.id = uuid(); f.updated = now; STORE.review.push(f); });
       (p.extraPageIds || []).forEach(function (x) { STORE.imports.push({ pageId: x, when: stampFr(), file: p.fileName || '', page: String(p.extraPageNo || ''), status: 'ok', read: 0, added: 0, review: 0, dupes: 0, img: '', message: 'fusionnée avec la page ' + (p.pageNo || ''), updated: now }); });
       STORE.imports.push({ pageId: p.pageId, when: stampFr(), file: p.fileName || '', page: String(p.pageNo || ''), status: res.status, read: res.read,
-        added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes, img: imgId, message: res.message, updated: now, v: typeof GRID !== 'undefined' ? GRID.VERSION : '' });
+        added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes, img: imgId, words: wId, message: res.message, updated: now, v: typeof GRID !== 'undefined' ? GRID.VERSION : '' });
       return persist().then(function () {
         return { status: res.status, added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes, rows: res.report, lastDate: res.lastDate, message: res.message, totalCheck: res.totalCheck || '' };
       });
