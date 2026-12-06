@@ -800,9 +800,12 @@ function makePdf(data) {
 
     var S = SPREAD, pages = [];
     for (var i = 0; i < Math.max(flights.length, 1); i += S.rows) pages.push(flights.slice(i, i + S.rows));
+    /* sommaire : pages réservées maintenant, remplies à la fin avec des liens vers chaque page */
+    var PER_IDX = 2 * 30, idxN = Math.ceil(pages.length / PER_IDX), idxFirst = doc.getNumberOfPages() + 1, spreadAt = [], idxRows = [];
+    for (var ix = 0; ix < idxN; ix++) { doc.addPage(); pdfPaper(doc, true); }
     var prev = fwd, name = pdfText(data.settings.name || '');
     pages.forEach(function (lines, pi) {
-      doc.addPage(); pdfPaper(doc);
+      doc.addPage(); pdfPaper(doc); spreadAt.push(doc.getNumberOfPages());
       var pageTot = zero_(); lines.forEach(function (f) { pageTot = add_(pageTot, flightCols_(f)); });
       var tot = add_(prev, pageTot), rows = spreadRows(lines);
       var years = {}; lines.forEach(function (f) { if (f.date) years[f.date.slice(0, 4)] = 1; });
@@ -812,10 +815,41 @@ function makePdf(data) {
       doc.setFont('times', 'italic'); doc.setFontSize(7.5); doc.text('Pilot Logbook', 141, 11, { align: 'right' }); doc.text('Carnet de vol', 156, 11);
       pdfHalf(doc, 8, LEFT_COLS, rows.map(function (r) { return r.L; }), [pageTot, prev, tot], true, info);
       pdfHalf(doc, 155, rightCols(data), rows.map(function (r) { return r.R; }), [pageTot, prev, tot], false, info);
+      /* reliure : ombre du pli central comme sur un vrai carnet ouvert */
+      [[150.2, 232], [150.8, 220], [151.4, 205], [152, 220], [152.6, 232]].forEach(function (g) { doc.setDrawColor(g[1], g[1] + 6, g[1] + 14); doc.setLineWidth(0.6); doc.line(g[0], 6, g[0], 204); });
+      doc.setDrawColor(0);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(6); pdfInk(doc, [95, 115, 140]);
       doc.text('Heures en heures | minutes (colonne ombrée = minutes). Dates jj/mm/aa. Heures de bloc en UTC.', 8, 201);
+      doc.setTextColor(30, 80, 150); doc.textWithLink('< Sommaire', 200, 201, { pageNumber: idxFirst + Math.floor(pi / PER_IDX) });
+      var ds = lines.map(function (f) { return f.date; }).filter(Boolean);
+      idxRows.push([pi + 1, ds.length ? dmy4(ds[0]) : '', ds.length ? dmy4(ds[ds.length - 1]) : '', lines.length, hm0_(pageTot.total), hm0_(tot.total)]);
       prev = tot;
     });
+    /* remplissage du sommaire : chaque ligne renvoie à sa page */
+    for (ix = 0; ix < idxN; ix++) {
+      doc.setPage(idxFirst + ix);
+      pdfInk(doc, PDFC.ink); doc.setFont('times', 'bold'); doc.setFontSize(16);
+      doc.text('SOMMAIRE — INDEX OF PAGES' + (idxN > 1 ? ' (' + (ix + 1) + '/' + idxN + ')' : ''), 148.5, 16, { align: 'center' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
+      doc.text('Touche une ligne pour ouvrir la page. ' + name, 148.5, 22, { align: 'center' });
+      var part = idxRows.slice(ix * PER_IDX, (ix + 1) * PER_IDX);
+      [part.slice(0, 30), part.slice(30)].forEach(function (col, ci) {
+        if (!col.length) return;
+        var x0 = ci ? 152 : 12, y = 30;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); pdfFill(doc, PDFC.shade); doc.rect(x0, y - 4, 133, 5.5, 'F');
+        ['PAGE', 'DU / FROM', 'AU / TO', 'VOLS', 'HEURES', 'CUMUL'].forEach(function (t, k) { doc.text(t, x0 + [2, 18, 48, 78, 94, 116][k], y); });
+        doc.setFont('helvetica', 'normal');
+        col.forEach(function (r, k) {
+          var yy = y + 5.6 * (k + 1);
+          if (k % 2) { pdfFill(doc, [229, 237, 245]); doc.rect(x0, yy - 4, 133, 5.6, 'F'); }
+          pdfInk(doc, PDFC.ink); doc.setFont('helvetica', 'bold'); doc.setTextColor(30, 80, 150);
+          doc.textWithLink('Page ' + r[0], x0 + 2, yy, { pageNumber: spreadAt[r[0] - 1] });
+          doc.setFont('helvetica', 'normal'); pdfInk(doc, PDFC.ink);
+          doc.text(String(r[1]), x0 + 18, yy); doc.text(String(r[2]), x0 + 48, yy); doc.text(String(r[3]), x0 + 78, yy); doc.text(String(r[4]), x0 + 94, yy); doc.text(String(r[5]), x0 + 116, yy);
+          doc.link(x0, yy - 4, 133, 5.6, { pageNumber: spreadAt[r[0] - 1] });
+        });
+      });
+    }
     // numéros de page discrets
     var n = doc.getNumberOfPages();
     for (var p = 2; p <= n; p++) { doc.setPage(p); doc.setFont('helvetica', 'normal'); doc.setFontSize(6); pdfInk(doc, [120, 135, 155]); doc.text(p + ' / ' + n, 287, 201, { align: 'right' }); }

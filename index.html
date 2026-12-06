@@ -183,6 +183,44 @@ nav button{position:relative}
 #zoomov .zhint{font-size:12px;opacity:.7;text-align:center;padding:0 8px}
 .autof{border-color:var(--gold)!important;background:#fff8e6!important}
 .autotag{font-size:11px;color:#8a6410;font-weight:700;margin-left:6px}
+/* Carnet feuilleté */
+.bknav{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.bknav button{border:0;border-radius:10px;background:var(--leather);color:#f3d27c;font:inherit;font-weight:800;min-height:40px;padding:0 14px;font-size:20px}
+.bknav .mid{flex:1;font-size:14px;background:#fff;color:var(--leather);border:1px solid #c9d4e0}
+.pg{background:#eff4f8;border-radius:6px;box-shadow:0 6px 18px rgba(19,35,61,.25),inset 0 0 0 1px #c9d4e0;padding:8px 8px 4px;position:relative;color:#13233d}
+.pg.left{box-shadow:0 6px 18px rgba(19,35,61,.25),inset -14px 0 18px -14px rgba(19,35,61,.35)}
+.pg.right{box-shadow:0 6px 18px rgba(19,35,61,.25),inset 14px 0 18px -14px rgba(19,35,61,.35)}
+.pghead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:700 11px Georgia,'Times New Roman',serif;margin:0 2px 5px}
+.pghead span{font-style:italic;font-weight:400;opacity:.75}
+.pgt{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.pg table{border-collapse:collapse;width:100%;min-width:600px;table-layout:fixed;font:8.5px/1.1 Helvetica,Arial,sans-serif}
+.pg th{font:700 6.2px/1.05 Helvetica,Arial,sans-serif;background:#dde7f0;border:.6px solid #5c7a9c;padding:2px 1px;text-align:center;vertical-align:middle;text-transform:uppercase;word-break:normal}
+.pg th.sub{background:#e6eef5}
+.pg td{border:.5px solid #9fb3c8;height:21px;padding:0 1px;white-space:nowrap;overflow:hidden;text-align:center}
+.pg td.t{text-align:left;font-size:8px;letter-spacing:-.1px}
+.pg td.h{text-align:right;padding-right:1px;font-weight:600}
+.pg td.mm{background:#dde7f0;text-align:left;padding-left:1px;font-size:8px}
+.pg td.s1{background:rgba(221,231,240,.55)} .pg td.s2{background:rgba(205,219,232,.75)}
+.pg tbody tr:not(.empty){cursor:pointer} .pg tbody tr:not(.empty):active td{background:#f3d27c}
+.pg tfoot td{font-weight:800;background:#e6eef5;height:19px}
+.pg tfoot td.lab{text-align:right;font:700 7px Helvetica,Arial,sans-serif;padding-right:4px}
+.pg tfoot td.lab i{display:block;font-weight:400;font-size:6px;opacity:.7}
+.pg tfoot td.cert{white-space:normal;font:400 6px/1.2 Helvetica,Arial,sans-serif;text-align:left;vertical-align:top;padding:2px 3px;background:#eff4f8}
+.pg tfoot td.cert div{max-height:52px;overflow:hidden}
+.pgf{text-align:center;font:italic 10px Georgia,serif;opacity:.6;margin-top:3px}
+.spread{display:grid;grid-template-columns:1fr 1fr;gap:0;perspective:1600px;width:min(97vw,1500px);margin-left:calc((100% - min(97vw,1500px)) / 2)}
+.spread .pg{border-radius:6px 0 0 6px} .spread .pg.right{border-radius:0 6px 6px 0}
+.spread .pg table{min-width:0}
+.single{perspective:1400px}
+.flipin-r{animation:flipR .35s ease-out} .flipin-l{animation:flipL .35s ease-out}
+@keyframes flipR{from{transform:rotateY(-35deg) translateX(30px);opacity:.3;transform-origin:left center}to{transform:none;opacity:1}}
+@keyframes flipL{from{transform:rotateY(35deg) translateX(-30px);opacity:.3;transform-origin:right center}to{transform:none;opacity:1}}
+.bkcover{background:linear-gradient(135deg,#1d2f4d,#13233d 60%,#0d1a2e);border-radius:10px 14px 14px 10px;min-height:440px;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.35),inset 10px 0 0 #0b1526,inset 12px 0 0 #2b3f60;color:#f3d27c;text-align:center}
+.bkc-in{border:1.5px solid rgba(243,210,124,.6);border-radius:8px;padding:34px 26px;margin:22px;font-family:Georgia,'Times New Roman',serif}
+.bkc-logo{font-size:44px} .bkc-t{font-size:26px;letter-spacing:4px;font-weight:700;margin-top:6px} .bkc-s{font-size:13px;letter-spacing:5px;opacity:.85}
+.bkc-n{font-size:20px;margin-top:28px;color:#fff} .bkc-l{font-size:12px;margin-top:6px;opacity:.85} .bkc-f{font-size:12px;margin-top:18px;opacity:.7} .bkc-o{margin-top:22px;font-size:13px;opacity:.9}
+.sommaire .smt{min-width:0;font-size:12px} .sommaire .smt td{height:30px;font-size:12px} .sommaire .smt th{font-size:9px}
+.sommaire .smt tr{cursor:pointer} .sm-quick{display:flex;gap:8px;margin:4px 0 8px} .sm-quick .btn{min-height:36px;font-size:13px}
 </style>
 </head>
 <body>
@@ -435,7 +473,7 @@ function renderHome(){
 /* =========================================================== Carnet (liste) */
 var FILTER='';
 var YEAR='';
-var LOGMODE='list', LTYPE='', LSORT={k:'date', d:-1}, LMAX=400;
+var LOGMODE='book', LTYPE='', LSORT={k:'date', d:-1}, LMAX=400;
 function logFilter(){
   var list=sorted(true), q=FILTER.toLowerCase();
   if (q) list=list.filter(function(f){ return [f.date,frDate(f.date),f.type,f.reg,f.acNum,f.depPlace,f.arrPlace,f.picName,f.remarks,f.simType,f.mission?'mission '+f.mission+' '+missionLabel(f.mission):''].join(' ').toLowerCase().indexOf(q)>=0; });
@@ -446,10 +484,14 @@ function logFilter(){
 function logBar(){
   var years={}, types={}; DATA.flights.forEach(function(f){ if(f.date) years[f.date.slice(0,4)]=1; types[f.kind==='SIM'?'FSTD':normType_(f.type)]=1; });
   var ys=Object.keys(years).sort().reverse(), ts=Object.keys(types).filter(Boolean).sort();
-  return '<div class="seg" style="margin-bottom:8px"><button class="'+(LOGMODE==='list'?'on':'')+'" onclick="LOGMODE=\'list\';renderLog()">📋 Liste</button><button class="'+(LOGMODE==='table'?'on':'')+'" onclick="LOGMODE=\'table\';renderLog()">📖 Tableau (comme le PDF)</button></div>'+
+  return logModes()+
     '<div class="row" style="gap:6px;margin-bottom:6px;flex-wrap:wrap"><input id="q" placeholder="Rechercher (type, immat, terrain, nom, date…)" value="'+esc(FILTER)+'" style="flex:3;min-width:180px">'+
     '<select style="flex:1;min-width:110px" onchange="LTYPE=this.value;LMAX=400;renderLog()"><option value="">Tous les avions</option>'+ts.map(function(t){ return '<option'+(t===LTYPE?' selected':'')+'>'+esc(t)+'</option>'; }).join('')+'</select>'+
     (ys.length>1?'<select id="yr" style="flex:1;min-width:90px" onchange="YEAR=this.value;LMAX=400;renderLog()"><option value="">Toutes années</option>'+ys.map(function(y){ return '<option'+(y===YEAR?' selected':'')+'>'+y+'</option>'; }).join('')+'</select>':'')+'</div>';
+}
+function logModes(){
+  var b=function(m,l){ return '<button class="'+(LOGMODE===m?'on':'')+'" onclick="LOGMODE=\''+m+'\';renderLog()">'+l+'</button>'; };
+  return '<div class="seg" style="margin-bottom:8px">'+b('book','📕 Carnet')+b('list','📋 Liste')+b('table','📊 Tableau')+'</div>';
 }
 var LCOLS=[
   {k:'date',l:'Date',f:function(f){ return frDate(f.date); },s:function(f){ return sortKey(f); },c:'l'},
@@ -485,9 +527,105 @@ function renderLogTable(){
   h+='<div class="hint" style="margin-top:6px">Les totaux en bas portent sur les vols filtrés (sans les reports du carnet précédent : voir 📊 Bilan).</div>';
   $('app').innerHTML=h; bindQ();
 }
+/* =========================================================== Carnet feuilleté (mêmes pages que le PDF) */
+var BOOK={p:0, side:'L', dir:0};   /* p : 0 = couverture, -1 = sommaire, 1…N = page du carnet ; side : L (gauche) / R (droite) sur téléphone en portrait */
+function bookData(){
+  var fl=sortFlights_(DATA.flights||[]), S=SPREAD.rows, fwd=zero_(), pages=[];
+  (DATA.reports||[]).forEach(function(r){ fwd=add_(fwd, reportCols_(r)); });
+  var prev=fwd;
+  for (var i=0;i<Math.max(fl.length,1);i+=S){
+    var lines=fl.slice(i,i+S), pt=zero_(); lines.forEach(function(f){ pt=add_(pt, flightCols_(f)); });
+    var tot=add_(prev,pt), ds=lines.map(function(f){ return f.date; }).filter(Boolean);
+    pages.push({n:pages.length+1, lines:lines, rows:spreadRows(lines), pt:pt, prev:prev, tot:tot, from:ds[0]||'', to:ds[ds.length-1]||''});
+    prev=tot;
+  }
+  return {pages:pages, fwd:fwd, n:fl.length};
+}
+function bookCell(c, v, foot){
+  if (c.t==='h'){ var m=Number(v)||0; if (!m) return '<td class="h'+(c.sh?' s'+c.sh:'')+'"></td><td class="mm"></td>'; return '<td class="h'+(c.sh?' s'+c.sh:'')+'">'+Math.floor(m/60)+'</td><td class="mm">'+String(m%60).padStart(2,'0')+'</td>'; }
+  if (c.t==='n') return '<td class="n'+(c.sh?' s'+c.sh:'')+'">'+((Number(v)||0)||(foot?'0':''))+'</td>';
+  return '<td class="t'+(c.sh?' s'+c.sh:'')+'">'+esc(v==null?'':v)+'</td>';
+}
+function bookHalf(pg, cols, isLeft, ids){
+  var groups=[]; cols.forEach(function(c){ var g=groups[groups.length-1]; if (g && g.g===c.g && c.l) { g.n++; g.cols.push(c); } else groups.push({g:c.g, n:1, cols:[c], l:!!c.l}); });
+  var span=function(c){ return c.t==='h'?2:1; };
+  var W=cols.reduce(function(a,c){ return a+c.w; },0), pc=function(v){ return (100*v/W).toFixed(3)+'%'; };
+  var h='<table><colgroup>'+cols.map(function(c){ return c.t==='h'?'<col style="width:'+pc(c.w-4)+'"><col style="width:'+pc(4)+'">':'<col style="width:'+pc(c.w)+'">'; }).join('')+'</colgroup><thead><tr>';
+  groups.forEach(function(g){ var w=g.cols.reduce(function(a,c){ return a+span(c); },0); h+='<th colspan="'+w+'"'+(g.l?'':' rowspan="2"')+'>'+esc(g.g)+'</th>'; });
+  h+='</tr><tr>'+cols.filter(function(c){ return c.l; }).map(function(c){ return '<th class="sub" colspan="'+span(c)+'">'+esc(c.l)+'</th>'; }).join('')+'</tr></thead><tbody>';
+  for (var r=0;r<SPREAD.rows;r++){
+    var row=pg.rows[r], id=ids[r];
+    h+='<tr'+(id?' onclick="openForm(\''+esc(id)+'\')"':' class="empty"')+'>'+cols.map(function(c){ return bookCell(c, row?(isLeft?row.L:row.R)[c.k]:'', false); }).join('')+'</tr>';
+  }
+  h+='</tbody><tfoot>';
+  var labs=[['TOTAL DE LA PAGE','TOTAL THIS PAGE'],['REPORT PAGES PRÉC.','FROM PREVIOUS PAGES'],['TOTAL GÉNÉRAL','TOTAL TIME']], tt=[pg.pt, pg.prev, pg.tot];
+  var first=0; while (first<cols.length && cols[first].t==='s') first++;
+  tt.forEach(function(T,i){
+    h+='<tr>';
+    if (isLeft){
+      var w=cols.slice(0,first).reduce(function(a,c){ return a+span(c); },0);
+      h+='<td class="lab" colspan="'+w+'">'+labs[i][0]+'<i>'+labs[i][1]+'</i></td>';
+      cols.slice(first).forEach(function(c){ h+= c.t==='s' ? '<td class="t"></td>' : bookCell(c, T[c.k], true); });
+    } else {
+      cols.forEach(function(c,j){
+        if (j===cols.length-1){ if (!i) h+='<td class="cert" rowspan="3"><div><i>I certify that the entries in this log are true.</i><br><br><b>PILOT\'S SIGNATURE</b> ……</div></td>'; return; }
+        h+= c.t==='s' ? '<td class="t"></td>' : bookCell(c, T[c.k], true);
+      });
+    }
+    h+='</tr>';
+  });
+  return h+'</tfoot></table>';
+}
+function bookYears(pg){ var y={}; pg.lines.forEach(function(f){ if (f.date) y[f.date.slice(0,4)]=1; }); return Object.keys(y).join(' – '); }
+function renderBook(){
+  var B=bookData(), N=B.pages.length, wide=window.innerWidth>=900;
+  if (BOOK.p>N) BOOK.p=N;
+  var nav='<div class="bknav"><button onclick="bookGo(-1)" aria-label="Page précédente">‹</button>'+
+    '<button class="mid" onclick="BOOK.p=-1;renderBook()">'+(BOOK.p>0?'Page '+BOOK.p+(wide?'':(BOOK.side==='L'?' · gauche':' · droite'))+' / '+N:BOOK.p===-1?'Sommaire':'Couverture')+' ▾</button>'+
+    '<button onclick="bookGo(1)" aria-label="Page suivante">›</button></div>';
+  var h=logModes()+nav, anim=BOOK.dir>0?' flipin-r':BOOK.dir<0?' flipin-l':''; BOOK.dir=0;
+  if (BOOK.p===0){
+    var S=DATA.settings||{}, lic=(DATA.documents||[]).filter(function(d){ return d.cat==='licence'; })[0];
+    h+='<div class="bkcover'+anim+'" onclick="bookGo(1)"><div class="bkc-in"><div class="bkc-logo">✈</div><div class="bkc-t">CARNET DE VOL</div><div class="bkc-s">PILOT LOGBOOK</div>'+
+       '<div class="bkc-n">'+esc(S.name||'')+'</div>'+(S.licence||lic?'<div class="bkc-l">Licence '+esc(S.licence||(lic.title+' '+(lic.number||'')))+'</div>':'')+
+       '<div class="bkc-f">'+B.n+' vol(s) · '+N+' page(s)</div><div class="bkc-o">Toucher pour ouvrir ›</div></div></div>';
+  } else if (BOOK.p===-1){
+    h+='<div class="pg sommaire'+anim+'"><div class="pghead"><b>SOMMAIRE</b><span>Index des pages</span></div>'+
+      '<div class="sm-quick"><button class="btn sec" onclick="BOOK.p=0;renderBook()">Couverture</button><button class="btn sec" onclick="BOOK.p='+N+';BOOK.side=\'L\';renderBook()">Dernière page ›</button></div>'+
+      '<table class="smt"><tr><th>Page</th><th>Du</th><th>Au</th><th>Vols</th><th>Heures</th><th>Cumul</th></tr>'+
+      B.pages.map(function(pg){ return '<tr onclick="BOOK.p='+pg.n+';BOOK.side=\'L\';renderBook()"><td><b>'+pg.n+'</b></td><td>'+(pg.from?dmy_(pg.from):'—')+'</td><td>'+(pg.to?dmy_(pg.to):'—')+'</td><td>'+pg.lines.length+'</td><td>'+hm(pg.pt.total)+'</td><td>'+hm(pg.tot.total)+'</td></tr>'; }).join('')+
+      '</table>'+(B.fwd.total?'<div class="hint">Les cumuls incluent '+hm(B.fwd.total)+' de reports du carnet précédent.</div>':'')+'</div>';
+  } else {
+    var pg=B.pages[BOOK.p-1], ids=pg.lines.map(function(f){ return f.id; }), yr=bookYears(pg);
+    var head=function(side){ return '<div class="pghead"><b>'+esc((DATA.settings||{}).name||'')+'</b><span>'+(side==='L'?'Carnet de vol · '+yr:'Pilot Logbook · '+yr)+'</span><b>PAGE '+pg.n+'</b></div>'; };
+    var L='<div class="pg left">'+head('L')+'<div class="pgt">'+bookHalf(pg, LEFT_COLS, true, ids)+'</div><div class="pgf">'+pg.n+'</div></div>';
+    var R='<div class="pg right">'+head('R')+'<div class="pgt">'+bookHalf(pg, rightCols(DATA), false, ids)+'</div><div class="pgf">'+pg.n+'</div></div>';
+    h+= wide ? '<div class="spread'+anim+'">'+L+R+'</div>' : '<div class="single'+anim+'">'+(BOOK.side==='L'?L:R)+'</div>';
+    h+='<div class="hint" style="text-align:center;margin-top:6px">'+(wide?'':'Glisse pour tourner les pages · tourne le téléphone pour voir la double page · ')+'touche une ligne pour la corriger</div>';
+  }
+  $('app').innerHTML=h;
+  var el=document.querySelector('.single,.spread,.bkcover,.sommaire'); if (el) bookSwipe(el);
+}
+function bookGo(d){
+  var N=bookData().pages.length, wide=window.innerWidth>=900;
+  if (BOOK.p===-1){ BOOK.p=d>0?1:0; BOOK.side='L'; }
+  else if (BOOK.p===0){ if (d>0){ BOOK.p=1; BOOK.side='L'; } }
+  else if (wide){ BOOK.p=Math.max(0,Math.min(N,BOOK.p+d)); BOOK.side='L'; }
+  else if (d>0){ if (BOOK.side==='L') BOOK.side='R'; else if (BOOK.p<N){ BOOK.p++; BOOK.side='L'; } else return; }
+  else { if (BOOK.side==='R') BOOK.side='L'; else { BOOK.p--; BOOK.side='R'; if (BOOK.p===0) BOOK.side='L'; } }
+  BOOK.dir=d; renderBook();
+}
+function bookSwipe(el){
+  var x0=null, y0=null;
+  el.addEventListener('touchstart', function(e){ var t=e.touches[0]; x0=t.clientX; y0=t.clientY; }, {passive:true});
+  el.addEventListener('touchend', function(e){ if (x0==null) return; var t=e.changedTouches[0], dx=t.clientX-x0, dy=t.clientY-y0; x0=null;
+    if (Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5) bookGo(dx<0?1:-1); }, {passive:true});
+}
+window.addEventListener('resize', function(){ if (VIEW==='log' && LOGMODE==='book') { clearTimeout(window.__bkr); window.__bkr=setTimeout(renderBook, 200); } });
 function bindQ(){ var qi=$('q'); if(!qi) return; qi.addEventListener('input', function(){ FILTER=qi.value; LMAX=400; var pos=qi.selectionStart; renderLog(); var n=$('q'); n.focus(); try{n.setSelectionRange(pos,pos);}catch(e){} }); }
 function renderLog(){
   if (LOGMODE==='table') return renderLogTable();
+  if (LOGMODE==='book') return renderBook();
   var list=logFilter(), q=FILTER.toLowerCase();
   var h=logBar()+
     '<div class="hint" style="margin:0 0 6px">Touche un vol pour le corriger ou le supprimer, même très ancien : les totaux et le PDF se recalculent.</div>';
