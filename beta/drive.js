@@ -357,7 +357,14 @@ var SERVER = {
   },
   importStatus: function (ids) {
     var out = {};
-    STORE.imports.forEach(function (r) { if ((r.status === 'ok' || r.status === 'ignorée') && ids.indexOf(r.pageId) >= 0) out[r.pageId] = r.status; });
+    /* une page n'est « déjà importée » que si elle a vraiment donné des vols. Une page ignorée ou vide est relue dès que
+       le lecteur a changé de version (il sait peut-être la lire maintenant). */
+    var ver = typeof GRID !== 'undefined' ? GRID.VERSION : '';
+    STORE.imports.forEach(function (r) {
+      if (ids.indexOf(r.pageId) < 0) return;
+      var gave = r.status === 'ok' && ((r.added || 0) + (r.review || 0) + (r.dupes || 0) > 0 || /^fusionnée/.test(r.message || ''));
+      if (gave || ((r.status === 'ignorée' || r.status === 'ok') && r.v && r.v === ver)) out[r.pageId] = r.status;
+    });
     return out;
   },
   importLog: function (limit) { return STORE.imports.slice(-1 * (limit || 200)).reverse(); },
@@ -385,7 +392,7 @@ var SERVER = {
       res.toReview.forEach(function (f) { f.id = uuid(); f.updated = now; STORE.review.push(f); });
       (p.extraPageIds || []).forEach(function (x) { STORE.imports.push({ pageId: x, when: stampFr(), file: p.fileName || '', page: String(p.extraPageNo || ''), status: 'ok', read: 0, added: 0, review: 0, dupes: 0, img: '', message: 'fusionnée avec la page ' + (p.pageNo || ''), updated: now }); });
       STORE.imports.push({ pageId: p.pageId, when: stampFr(), file: p.fileName || '', page: String(p.pageNo || ''), status: res.status, read: res.read,
-        added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes, img: imgId, message: res.message, updated: now });
+        added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes, img: imgId, message: res.message, updated: now, v: typeof GRID !== 'undefined' ? GRID.VERSION : '' });
       return persist().then(function () {
         return { status: res.status, added: res.toAdd.length, review: res.toReview.length, dupes: res.dupes, rows: res.report, lastDate: res.lastDate, message: res.message, totalCheck: res.totalCheck || '' };
       });
