@@ -508,7 +508,7 @@ function pdfText(s) { return String(s == null ? '' : s).replace(/[^\x20-\x7E -�
 /* ===== PDF : couverture, récapitulatif, puis doubles pages au format EASA (charte graphique propre à l'appli) ===== */
 var PDFC = {
   leather: [19, 35, 61], leather2: [27, 47, 79], gold: [226, 160, 82], goldLight: [246, 216, 176],
-  paper: [239, 244, 248], shade: [221, 231, 240], shade2: [205, 219, 232], line: [92, 122, 156], ink: [19, 35, 61], red: [178, 52, 40]
+  paper: [255, 255, 255], shade: [238, 244, 239], shade2: [226, 237, 229], line: [31, 91, 58], ink: [20, 32, 26], red: [178, 52, 40], title: [138, 109, 43]
 };
 function pdfFill(doc, c) { doc.setFillColor(c[0], c[1], c[2]); }
 function pdfDraw(doc, c) { doc.setDrawColor(c[0], c[1], c[2]); }
@@ -561,9 +561,8 @@ function pdfCover(doc, data, flights) {
 function dmy4(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
 
 function pdfPaper(doc, single) {
-  pdfFill(doc, [250, 251, 252]); doc.rect(0, 0, 297, 210, 'F');
-  pdfFill(doc, PDFC.paper); doc.rect(5, 5, 287, 200, 'F');
-  if (single) return;
+  pdfFill(doc, [255, 255, 255]); doc.rect(0, 0, 297, 210, 'F');
+  if (single !== false) return;
   // pli central (reliure)
   [[0.0, [208, 220, 232]], [1.2, [219, 229, 239]], [2.4, [229, 237, 244]]].forEach(function (g) {
     pdfFill(doc, g[1]); doc.rect(148.5 - 3.6 + g[0], 5, 7.2 - 2 * g[0], 200, 'F');
@@ -575,17 +574,22 @@ var MISSION_PDF = { FEU: 'FEU', GUERRE: 'GUERRE/OPEX', SAR: 'SAR', EVASAN: 'EVAS
 var CS25_RX_ = /^(A2[0-9]{2}|A3[0-9]{2}(NEO|CEO)?|B7[0-9]7|B7[0-9]{2}(MAX)?|ATR(42|72)|DHC8|DASH8|Q400|CRJ[0-9]*|E1[4-9][05]|ERJ1[34]5|EMB1[24]0|F(OKKER)?(28|50|70|100)|BAE146|AVRORJ|SAAB(340|2000)|SF340|DO328|FALCON(50|900|2000|7X|8X|6X)|F(2000|900|7X|8X)|CL(600|601|604|605|650)|CHALLENGER|GLOBAL|GLEX|GLF[456]|G(450|500|550|600|650|700))/;
 function isCS25_(data, t) { var k = String(normType_(t) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), o = (data.settings && data.settings.cs25) || {}; return Object.prototype.hasOwnProperty.call(o, k) ? !!o[k] : CS25_RX_.test(k); }
 function pdfSummary(doc, data, flights, grand, byType) {
-  var SECU = !!(data && data.settings && data.settings.secuCiv);
-  doc.addPage(); pdfPaper(doc, true);
-  pdfInk(doc, PDFC.ink); doc.setFont('times', 'bold'); doc.setFontSize(16);
-  doc.text('RÉCAPITULATIF DES HEURES — SUMMARY OF FLIGHT TIME', 148.5, 16, { align: 'center' });
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
-  doc.text(pdfText(data.settings.name || '') + ' — situation au ' + dmy4(todayParis()) + ' (reports du carnet précédent inclus)' +
-    ((data.review || []).length ? ' — ' + data.review.length + ' ligne(s) importée(s) en attente de vérification, non comptées' : ''), 148.5, 22, { align: 'center' });
+  var SECU = !!(data && data.settings && data.settings.secuCiv), S0 = data.settings || {};
+  pdfPaper(doc, true);
+  pdfInk(doc, PDFC.title); doc.setFont('helvetica', 'bold'); doc.setFontSize(17);
+  doc.text('CARNET DE VOL — PILOT LOGBOOK', 12, 16);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); pdfInk(doc, PDFC.title);
+  doc.text(pdfText(S0.name || ''), 12, 22.5);
+  doc.setFontSize(8.5); doc.setTextColor(140, 140, 140);
+  var sub = 'Sauvegarde générée le ' + stampFr() + ' — ' + flights.length + ' entrée(s)' + ((data.reports || []).length ? ' + reports du carnet précédent' : '') +
+    ((data.review || []).length ? ' — ' + data.review.length + ' ligne(s) importée(s) en attente de vérification, non comptées' : '');
+  doc.text(pdfText(sub), 12, 27);
+  var idl = [S0.address ? String(S0.address).replace(/\s*\n\s*/g, ', ') : '', S0.licence ? 'Licence n° ' + S0.licence : ''].filter(Boolean).join('   ·   ');
+  if (idl) doc.text(pdfText(idl), 12, 31);
   var st = { theme: 'grid', styles: { fontSize: 8, cellPadding: 1.3, lineColor: PDFC.line, lineWidth: 0.15, textColor: PDFC.ink, halign: 'center', fillColor: PDFC.paper },
-    headStyles: { fillColor: PDFC.shade, textColor: PDFC.ink, fontStyle: 'bold', fontSize: 7 }, alternateRowStyles: { fillColor: [229, 237, 245] }, margin: { left: 12, right: 12 } };
+    headStyles: { fillColor: [255, 255, 255], textColor: PDFC.ink, fontStyle: 'bold', fontSize: 7 }, alternateRowStyles: { fillColor: [255, 255, 255] }, margin: { left: 12, right: 12 } };
   var H = function (m) { return hm0_(m); };
-  doc.autoTable(Object.assign({}, st, { startY: 27,
+  doc.autoTable(Object.assign({}, st, { startY: idl ? 35 : 32,
     head: [[{ content: 'TOTAL', rowSpan: 2 }, { content: 'CATÉGORIE ET CLASSE', colSpan: 3 }, { content: 'CONDITIONS', colSpan: 2 }, { content: 'FONCTION PILOTE', colSpan: 4 }, { content: 'ATTERRISSAGES', colSpan: 2 }, { content: 'SIMULATEUR', rowSpan: 2 }],
       ['Mono SE', 'Multi ME', 'Multi-pilote', 'Nuit', 'IFR', 'CdB / PIC', 'Copilote', 'Double cde', 'Instructeur', 'Jour', 'Nuit']],
     body: [[H(grand.total), H(grand.se), H(grand.me), H(grand.mp), H(grand.night), H(grand.ifr), H(grand.pic), H(grand.copi), H(grand.dual), H(grand.instr), grand.ldgDay, grand.ldgNight, H(grand.fstd)]],
@@ -660,7 +664,43 @@ function rightCols(data) {
   c.push({ k: 'drops', w: 6.5, g: 'ADDITIONAL (NOT REQUIRED BY EASA)', l: 'DROPS', t: 'n', sh: 1 });
   r.w -= 6.5; c.push(r); return c;
 }
-var SPREAD = { rows: 14, top: 16, hg: 5.5, hl: 10.5, rh: 8.3, fh: 6.2 };
+var SPREAD = { rows: 18, top: 16, hg: 5.5, hl: 10.5, rh: 8.3, fh: 6.2 };
+/* Feuille unique (une page = toutes les colonnes EASA numérotées 1 à 13), même présentation dans l'appli et dans le PDF.
+   t : 'h' durée H:MM, 'n' nombre, 's' texte ; w : largeur en mm sur A4 paysage. */
+function sheetCols(data) {
+  var c = [
+    { n: 1, g: 'DATE', g2: '(dd/mm/yy)', k: 'date', w: 13, t: 's' },
+    { n: 2, g: 'DEPARTURE', l: 'PLACE', k: 'depP', w: 10, t: 's' }, { n: 2, g: 'DEPARTURE', l: 'TIME', k: 'depT', w: 9, t: 's' },
+    { n: 3, g: 'ARRIVAL', l: 'PLACE', k: 'arrP', w: 10, t: 's' }, { n: 3, g: 'ARRIVAL', l: 'TIME', k: 'arrT', w: 9, t: 's' },
+    { n: 4, g: 'AIRCRAFT', l: 'TYPE', k: 'type', w: 14.5, t: 's' }, { n: 4, g: 'AIRCRAFT', l: 'REG.', k: 'reg', w: 13, t: 's' },
+    { n: 5, g: 'SINGLE PILOT', l: 'SE', k: 'se', w: 10.5, t: 'h' }, { n: 5, g: 'SINGLE PILOT', l: 'ME', k: 'me', w: 10.5, t: 'h' },
+    { n: 6, g: 'MULTI PILOT', k: 'mp', w: 10.5, t: 'h' },
+    { n: 7, g: 'TOTAL TIME', k: 'total', w: 11, t: 'h', b: 1 },
+    { n: 8, g: 'NAME PIC', k: 'picName', w: 27, t: 's' },
+    { n: 9, g: 'LANDINGS', l: 'DAY', k: 'ldgDay', w: 8, t: 'n' }, { n: 9, g: 'LANDINGS', l: 'NIGHT', k: 'ldgNight', w: 8, t: 'n' },
+    { n: 10, g: 'OPS COND.', l: 'NIGHT', k: 'night', w: 10.5, t: 'h' }, { n: 10, g: 'OPS COND.', l: 'IFR', k: 'ifr', w: 10.5, t: 'h' },
+    { n: 11, g: 'PILOT FUNCTION TIME', l: 'PIC', k: 'pic', w: 10.5, t: 'h' }, { n: 11, g: 'PILOT FUNCTION TIME', l: 'CO-PILOT', k: 'copi', w: 10.5, t: 'h' },
+    { n: 11, g: 'PILOT FUNCTION TIME', l: 'DUAL', k: 'dual', w: 10.5, t: 'h' }, { n: 11, g: 'PILOT FUNCTION TIME', l: 'INSTR.', k: 'instr', w: 10.5, t: 'h' },
+    { n: 12, g: 'FSTD SESSION', l: 'DATE', k: 'fsDate', w: 11, t: 's' }, { n: 12, g: 'FSTD SESSION', l: 'TYPE', k: 'fsType', w: 10, t: 's' }, { n: 12, g: 'FSTD SESSION', l: 'TIME', k: 'fstd', w: 9, t: 'h' }
+  ];
+  /* colonnes additionnelles (non exigées par l'EASA) : seulement si le carnet en contient, pour ne rien perdre */
+  var fl = (data && data.flights) || [], has = function (k) { return fl.some(function (f) { return Number(f[k]) > 0; }); };
+  var AD = 'ADDITIONAL (NOT REQUIRED BY EASA)';
+  if (has('xc')) c.push({ n: '', g: AD, l: 'X-COUNTRY', k: 'xc', w: 10, t: 'h' });
+  if (has('simInst')) c.push({ n: '', g: AD, l: 'SIM. INSTR.', k: 'simInst', w: 10, t: 'h' });
+  if (data && data.settings && data.settings.secuCiv) c.push({ n: '', g: AD, l: 'DROPS', k: 'drops', w: 8, t: 'n' });
+  if (c[c.length - 1].g === AD && c.filter(function (x) { return x.g === AD; }).length === 1) { var lone = c[c.length - 1]; lone.g = lone.l === 'DROPS' ? 'DROPS' : lone.l; delete lone.l; }
+  var used = c.reduce(function (a, x) { return a + x.w; }, 0);
+  c.push({ n: 13, g: 'REMARKS AND ENDORSEMENTS', k: 'remarks', w: Math.max(30, 277 - used), t: 's' });
+  var tw = c.reduce(function (a, x) { return a + x.w; }, 0);
+  if (tw > 277) c.forEach(function (x) { x.w = Math.round(x.w * 277 / tw * 100) / 100; });   /* colonnes en plus : tout se resserre pour tenir sur la page */
+  return c;
+}
+function sheetRow(r) {
+  var o = Object.assign({}, r.L, r.R);
+  if (r.R.app && String(r.R.app).trim()) o.remarks = (o.remarks ? o.remarks + ' · ' : '') + 'APP ' + String(r.R.app).trim();
+  return o;
+}
 
 /* Coupe un libellé uniquement entre les mots ; réduit la police jusqu'à ce que chaque mot tienne. */
 function fitWords(doc, text, width, size, minSize) {
@@ -769,6 +809,37 @@ function pdfHalf(doc, x0, cols, rows, foot, isLeft, info) {
   return { y1: y1 };
 }
 
+function pdfSheet(doc, data, rows, foot, name, pageNo, pageCount) {
+  var cols = sheetCols(data), S = SPREAD, G = PDFC.line;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); pdfInk(doc, PDFC.ink);
+  doc.text(name, 10, 11); doc.setFont('helvetica', 'normal'); doc.text('Page ' + pageNo + ' / ' + pageCount, 287, 11, { align: 'right' });
+  var head1 = [], head2 = [], i = 0;
+  while (i < cols.length) {
+    var c = cols[i], j = i; while (j + 1 < cols.length && cols[j + 1].g === c.g && cols[j + 1].l) j++;
+    var txt = (c.n !== '' ? c.n + '\n' : '') + c.g + (c.g2 ? '\n' + c.g2 : '');
+    if (c.l) { head1.push({ content: txt, colSpan: j - i + 1 }); for (var k = i; k <= j; k++) head2.push(cols[k].l); }
+    else head1.push({ content: txt, rowSpan: 2 });
+    i = j + 1;
+  }
+  var cell = function (c, v, foot) { return c.t === 'h' ? (Number(v) ? hm0_(v) : (foot ? '0:00' : '')) : c.t === 'n' ? (Number(v) ? String(v) : (foot ? '0' : '')) : pdfText(v == null ? '' : v); };
+  var body = []; for (var r = 0; r < S.rows; r++) { var row = rows[r]; body.push(cols.map(function (c) { return row ? cell(c, row[c.k], false) : ''; })); }
+  var first = 0; while (cols[first].t === 's') first++;
+  var labs = ['TOTAL THIS PAGE', 'TOTAL FROM PREVIOUS PAGES', 'TOTAL TIME'], fr = foot.map(function (T, fi) {
+    var line = [{ content: labs[fi], colSpan: first, styles: { halign: 'right', fontStyle: 'bold' } }];
+    cols.slice(first).forEach(function (c, ci) {
+      if (c.k === 'remarks') line.push({ content: fi === 0 ? 'I certify that the entries in this log are true.' : fi === 2 ? 'PILOT\'S SIGNATURE :' : '', styles: { halign: 'left', fontStyle: 'normal', fontSize: 5.5 } });
+      else line.push({ content: c.t === 's' ? '' : cell(c, T[c.k], true), styles: { fontStyle: 'bold' } });
+    });
+    return line;
+  });
+  var cs = {}; cols.forEach(function (c, ci) { cs[ci] = { cellWidth: c.w, halign: c.k === 'picName' || c.k === 'remarks' ? 'left' : 'center', fontStyle: c.b ? 'bold' : 'normal' }; });
+  doc.autoTable({ startY: 14, margin: { left: 10, right: 10 }, theme: 'grid', tableWidth: 277,
+    head: [head1, head2], body: body.concat(fr), columnStyles: cs,
+    styles: { font: 'helvetica', fontSize: 6.3, cellPadding: { top: 1.25, bottom: 1.25, left: 0.8, right: 0.8 }, lineColor: G, lineWidth: 0.2, textColor: PDFC.ink, minCellHeight: 6.2, valign: 'middle', overflow: 'ellipsize', fillColor: [255, 255, 255] },
+    headStyles: { fillColor: [255, 255, 255], textColor: PDFC.ink, fontStyle: 'bold', fontSize: 5.6, halign: 'center', valign: 'middle', overflow: 'linebreak', minCellHeight: 5 },
+    didParseCell: function (h) { if (h.section === 'body' && h.row.index >= S.rows) { h.cell.styles.fillColor = PDFC.shade; } if (h.section === 'head' && h.row.index === 1) h.cell.styles.fontSize = 5; }
+  });
+}
 function spreadRows(lines) {
   return lines.map(function (f) {
     var c = flightCols_(f), sim = f.kind === 'SIM';
@@ -795,7 +866,6 @@ function makePdf(data) {
     (data.reports || []).forEach(function (r) { byType[r.type] = add_(byType[r.type] || zero_(), reportCols_(r)); });
     flights.forEach(function (f) { if (f.kind !== 'SIM') byType[f.type] = add_(byType[f.type] || zero_(), flightCols_(f)); });
 
-    pdfCover(doc, data, flights);
     pdfSummary(doc, data, flights, grand, byType);
 
     var S = SPREAD, pages = [];
@@ -810,16 +880,9 @@ function makePdf(data) {
       var tot = add_(prev, pageTot), rows = spreadRows(lines);
       var years = {}; lines.forEach(function (f) { if (f.date) years[f.date.slice(0, 4)] = 1; });
       var yk = Object.keys(years), info = { year: yk.length === 1 ? yk[0] : '' };
-      pdfInk(doc, PDFC.ink); doc.setFont('times', 'bold'); doc.setFontSize(9);
-      doc.text(name, 10, 11); doc.text('PAGE ' + (pi + 1), 287, 11, { align: 'right' });
-      doc.setFont('times', 'italic'); doc.setFontSize(7.5); doc.text('Pilot Logbook', 141, 11, { align: 'right' }); doc.text('Carnet de vol', 156, 11);
-      pdfHalf(doc, 8, LEFT_COLS, rows.map(function (r) { return r.L; }), [pageTot, prev, tot], true, info);
-      pdfHalf(doc, 155, rightCols(data), rows.map(function (r) { return r.R; }), [pageTot, prev, tot], false, info);
-      /* reliure : ombre du pli central comme sur un vrai carnet ouvert */
-      [[150.2, 232], [150.8, 220], [151.4, 205], [152, 220], [152.6, 232]].forEach(function (g) { doc.setDrawColor(g[1], g[1] + 6, g[1] + 14); doc.setLineWidth(0.6); doc.line(g[0], 6, g[0], 204); });
-      doc.setDrawColor(0);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(6); pdfInk(doc, [95, 115, 140]);
-      doc.text('Heures en heures | minutes (colonne ombrée = minutes). Dates jj/mm/aa. Heures de bloc en UTC.', 8, 201);
+      pdfSheet(doc, data, rows.map(sheetRow), [pageTot, prev, tot], name, pi + 1, pages.length);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.setTextColor(120, 120, 120);
+      doc.text('Heures en H:MM. Dates jj/mm/aa. Heures de bloc en UTC.', 10, 201);
       doc.setTextColor(30, 80, 150); doc.textWithLink('< Sommaire', 200, 201, { pageNumber: idxFirst + Math.floor(pi / PER_IDX) });
       var ds = lines.map(function (f) { return f.date; }).filter(Boolean);
       idxRows.push([pi + 1, ds.length ? dmy4(ds[0]) : '', ds.length ? dmy4(ds[ds.length - 1]) : '', lines.length, hm0_(pageTot.total), hm0_(tot.total)]);
@@ -841,7 +904,7 @@ function makePdf(data) {
         doc.setFont('helvetica', 'normal');
         col.forEach(function (r, k) {
           var yy = y + 5.6 * (k + 1);
-          if (k % 2) { pdfFill(doc, [229, 237, 245]); doc.rect(x0, yy - 4, 133, 5.6, 'F'); }
+          if (k % 2) { pdfFill(doc, PDFC.shade); doc.rect(x0, yy - 4, 133, 5.6, 'F'); }
           pdfInk(doc, PDFC.ink); doc.setFont('helvetica', 'bold'); doc.setTextColor(30, 80, 150);
           doc.textWithLink('Page ' + r[0], x0 + 2, yy, { pageNumber: spreadAt[r[0] - 1] });
           doc.setFont('helvetica', 'normal'); pdfInk(doc, PDFC.ink);
