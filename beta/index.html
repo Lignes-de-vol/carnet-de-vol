@@ -206,6 +206,30 @@ table.sheet tfoot td.cert{font-weight:400;font-size:7px}
 .recap .rc-s{font-size:12px;color:#8c8c8c;margin:2px 0 10px}
 table.sheet.rt{min-width:620px} table.sheet.rt td{height:24px} table.sheet.rt tr.b td{font-weight:700}
 .single{perspective:1400px}
+/* page de garde du carnet */
+.pg.cover{position:relative;padding:14px;border:3px double #1f5b3a;font-family:Helvetica,Arial,sans-serif}
+.cv-c{position:absolute;width:22px;height:22px;border-color:#8a6d2b;border-style:solid;border-width:0}
+.cv-c.tl{top:6px;left:6px;border-top-width:2px;border-left-width:2px} .cv-c.tr{top:6px;right:6px;border-top-width:2px;border-right-width:2px}
+.cv-c.bl{bottom:6px;left:6px;border-bottom-width:2px;border-left-width:2px} .cv-c.br{bottom:6px;right:6px;border-bottom-width:2px;border-right-width:2px}
+.cv-in{display:flex;flex-wrap:wrap;gap:18px 34px;padding:16px 10px}
+.cv-left{flex:1 1 280px;text-align:center} .cv-right{flex:1 1 280px;padding-top:6px}
+@media (min-width:760px){ .cv-right{border-left:1px dashed #cfdcd3;padding-left:30px} }
+.cv-logo{width:min(70%,260px);display:block;margin:4px auto 10px}
+.cv-t{font:700 30px/1.1 'Times New Roman',Times,serif;color:#8a6d2b;letter-spacing:.5px}
+.cv-st{font-size:12px;letter-spacing:6px;color:#8a6d2b;margin-top:6px}
+.cv-rule{width:90px;height:2px;background:#8a6d2b;margin:12px auto}
+.cv-sub{font:15px/1.5 'Times New Roman',Times,serif;color:#14201a} .cv-sub small{font:11px Helvetica,Arial,sans-serif;color:#6e7873}
+.cv-stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #1f5b3a;margin:18px auto 8px;max-width:420px}
+.cv-stats div{padding:7px 4px;border-left:1px solid #1f5b3a} .cv-stats div:first-child{border-left:0}
+.cv-stats small,.cv-tot small{display:block;font-size:8.5px;font-weight:700;text-transform:uppercase;color:#6e7873;letter-spacing:.3px}
+.cv-stats b{display:block;font-size:14px;margin-top:3px;color:#14201a}
+.cv-tot{display:flex;justify-content:space-between;align-items:center;background:#eef4ef;border:1px solid #1f5b3a;padding:9px 12px;max-width:420px;margin:0 auto;text-align:left}
+.cv-tot b{font:700 24px 'Times New Roman',Times,serif;color:#14201a}
+.cv-h{font-size:11px;font-weight:700;letter-spacing:2.5px;color:#8a6d2b;border-bottom:1px solid #8a6d2b;padding-bottom:5px;margin-bottom:8px}
+.cv-f{margin-top:12px} .cv-lab{font-size:9px;font-weight:700;text-transform:uppercase;color:#6e7873} .cv-lab span{font-weight:400}
+.cv-l{border-bottom:1px solid #1f5b3a;min-height:26px;font:17px/26px 'Times New Roman',Times,serif;color:#14201a;padding-left:3px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cv-sig{border:1px solid #1f5b3a;height:74px;margin-top:5px}
+.cv-cert{font-size:10px;color:#6e7873;margin-top:6px;font-style:italic}
 @media (min-width:1000px){ .single{width:min(97vw,1500px);margin-left:calc((100% - min(97vw,1500px)) / 2)} table.sheet{min-width:0} }
 /* téléphone tourné en paysage : la feuille entière tient en largeur, barres de l'appli masquées */
 @media (orientation:landscape) and (max-height:520px){
@@ -562,7 +586,7 @@ function renderLogTable(){
   $('app').innerHTML=h; bindQ();
 }
 /* =========================================================== Carnet feuilleté (mêmes pages que le PDF) */
-var BOOK={p:0, dir:0};   /* p : 0 = récapitulatif, -1 = sommaire, 1…N = page du carnet (mêmes numéros que le PDF) */
+var BOOK={p:-2, dir:0};   /* p : -2 = page de garde, 0 = récapitulatif, -1 = sommaire, 1…N = page du carnet (mêmes numéros que le PDF) */
 function bookData(){
   var fl=sortFlights_(DATA.flights||[]), S=SPREAD.rows, fwd=zero_(), pages=[];
   (DATA.reports||[]).forEach(function(r){ fwd=add_(fwd, reportCols_(r)); });
@@ -601,10 +625,26 @@ function renderBook(){
   var B=bookData(), N=B.pages.length;
   if (BOOK.p>N) BOOK.p=N;
   var nav='<div class="bknav"><button onclick="bookGo(-1)" aria-label="Page précédente">‹</button>'+
-    '<button class="mid" onclick="BOOK.p=-1;renderBook()">'+(BOOK.p>0?'Page '+BOOK.p+' / '+N:BOOK.p===-1?'Sommaire':'Récapitulatif')+' ▾</button>'+
+    '<button class="mid" onclick="BOOK.p=-1;renderBook()">'+(BOOK.p>0?'Page '+BOOK.p+' / '+N:BOOK.p===-1?'Sommaire':BOOK.p===-2?'Page de garde':'Récapitulatif')+' ▾</button>'+
     '<button onclick="bookGo(1)" aria-label="Page suivante">›</button></div>';
   var h=logModes()+nav, anim=BOOK.dir>0?' flipin-r':BOOK.dir<0?' flipin-l':''; BOOK.dir=0;
-  if (BOOK.p===0){
+  if (BOOK.p===-2){
+    /* page de garde : comme la première page d'un vrai carnet */
+    var S2=DATA.settings||{}, fl=sortFlights_(DATA.flights||[]), g2=totals().grand, d0=fl.length?fl[0].date:'', d1=fl.length?fl[fl.length-1].date:'';
+    var fld=function(lab,en,val,n){ var v=esc(val||''); var lines=''; for (var i=0;i<(n||1);i++) lines+='<div class="cv-l">'+(i===0?v:'')+'</div>'; return '<div class="cv-f"><div class="cv-lab">'+lab+' <span>/ '+en+'</span></div>'+lines+'</div>'; };
+    h+='<div class="pg cover'+anim+'"><i class="cv-c tl"></i><i class="cv-c tr"></i><i class="cv-c bl"></i><i class="cv-c br"></i><div class="cv-in">'+
+       '<div class="cv-left"><img src="logo-amber.png" alt="" class="cv-logo"><div class="cv-t">CARNET DE VOL</div><div class="cv-st">PILOT LOGBOOK</div><div class="cv-rule"></div>'+
+       '<div class="cv-sub"><i>Carnet de vol du pilote</i><br><small>Colonnes au format EASA (AMC1 FCL.050)</small></div>'+
+       '<div class="cv-stats"><div><small>Première entrée</small><b>'+(d0?d0.split('-').reverse().join('/'):'—')+'</b></div><div><small>Dernière entrée</small><b>'+(d1?d1.split('-').reverse().join('/'):'—')+'</b></div><div><small>Entrées</small><b>'+fl.length+'</b></div><div><small>Pages</small><b>'+N+'</b></div></div>'+
+       '<div class="cv-tot"><small>Temps de vol total'+(B.fwd.total?' (reports inclus)':'')+'</small><b>'+hm(g2.total)+'</b></div></div>'+
+       '<div class="cv-right"><div class="cv-h">TITULAIRE DU CARNET · HOLDER</div>'+
+       fld('Nom et prénom','Name',S2.name)+fld('Adresse','Address',String(S2.address||'').replace(/\s*\n\s*/g,', '),2)+fld('Licence n°','Licence number',S2.licence)+
+       '<div class="cv-f"><div class="cv-lab">Signature du titulaire <span>/ Holder’s signature</span></div><div class="cv-sig"></div>'+
+       '<div class="cv-cert">Je certifie que les inscriptions portées dans ce carnet sont exactes. — <i>I certify that the entries in this log are true.</i></div></div>'+
+       (!S2.address||!S2.licence?'<div class="hint" style="margin-top:8px">Adresse ou n° de licence manquants : complète-les dans ⚙ Réglages, ils s’impriment aussi sur le PDF.</div>':'')+
+       '</div></div></div>'+
+       '<div class="sm-quick" style="margin-top:12px"><button class="btn sec" onclick="BOOK.p=-1;renderBook()">Sommaire</button><button class="btn" onclick="bookGo(1)">Ouvrir le carnet ›</button></div>';
+  } else if (BOOK.p===0){
     var S=DATA.settings||{}, g=totals().grand, t=byType(), tk=Object.keys(t).filter(function(k){ return t[k].total>0; }).sort(function(a,b){ return t[b].total-t[a].total; });
     var td=function(v){ return v?hm(v):''; };
     h+='<div class="pg recap'+anim+'"><div class="rc-t">CARNET DE VOL — PILOT LOGBOOK</div><div class="rc-n">'+esc(S.name||'')+'</div>'+
@@ -616,7 +656,7 @@ function renderBook(){
        '<div class="sm-quick" style="margin-top:12px"><button class="btn sec" onclick="BOOK.p=-1;renderBook()">Sommaire</button><button class="btn" onclick="bookGo(1)">Ouvrir le carnet ›</button></div></div>';
   } else if (BOOK.p===-1){
     h+='<div class="pg sommaire'+anim+'"><div class="pghead"><b>SOMMAIRE</b><span>Index des pages</span></div>'+
-      '<div class="sm-quick"><button class="btn sec" onclick="BOOK.p=0;renderBook()">Récapitulatif</button><button class="btn sec" onclick="BOOK.p='+N+';renderBook()">Dernière page ›</button></div>'+
+      '<div class="sm-quick"><button class="btn sec" onclick="BOOK.p=-2;renderBook()">Page de garde</button><button class="btn sec" onclick="BOOK.p=0;renderBook()">Récapitulatif</button><button class="btn sec" onclick="BOOK.p='+N+';renderBook()">Dernière page ›</button></div>'+
       '<table class="smt"><tr><th>Page</th><th>Du</th><th>Au</th><th>Vols</th><th>Heures</th><th>Cumul</th></tr>'+
       B.pages.map(function(pg){ return '<tr onclick="BOOK.p='+pg.n+';renderBook()"><td><b>'+pg.n+'</b></td><td>'+(pg.from?dmy_(pg.from):'—')+'</td><td>'+(pg.to?dmy_(pg.to):'—')+'</td><td>'+pg.lines.length+'</td><td>'+hm(pg.pt.total)+'</td><td>'+hm(pg.tot.total)+'</td></tr>'; }).join('')+
       '</table>'+(B.fwd.total?'<div class="hint">Les cumuls incluent '+hm(B.fwd.total)+' de reports du carnet précédent.</div>':'')+'</div>';
@@ -627,12 +667,15 @@ function renderBook(){
   }
   if (BOOK.p>0) h+='<button class="bkexit" onclick="BOOK.p=-1;renderBook()">Sommaire</button>';
   $('app').innerHTML=h;
+  if (BOOK.last!==BOOK.p){ BOOK.last=BOOK.p; window.scrollTo(0,0); }   /* nouvelle page : on repart du haut */
   document.body.classList.toggle('bookpage', BOOK.p>0);
-  var el=document.querySelector('.single,.recap,.sommaire'); if (el) bookSwipe(el);
+  var el=document.querySelector('.single,.recap,.sommaire,.cover'); if (el) bookSwipe(el);
 }
 function bookGo(d){
   var N=bookData().pages.length;
   if (BOOK.p===-1) BOOK.p=d>0?1:0;
+  else if (BOOK.p===-2){ if (d<0) return; BOOK.p=0; }
+  else if (BOOK.p===0 && d<0) BOOK.p=-2;
   else { var np=Math.max(0,Math.min(N,BOOK.p+d)); if (np===BOOK.p) return; BOOK.p=np; }
   BOOK.dir=d; renderBook();
 }

@@ -606,6 +606,75 @@ function pdfPaper(doc, single) {
 var MISSION_PDF = { FEU: 'FEU', GUERRE: 'GUERRE/OPEX', SAR: 'SAR', EVASAN: 'EVASAN' };
 var CS25_RX_ = /^(A2[0-9]{2}|A3[0-9]{2}(NEO|CEO)?|B7[0-9]7|B7[0-9]{2}(MAX)?|ATR(42|72)|DHC8|DASH8|Q400|CRJ[0-9]*|E1[4-9][05]|ERJ1[34]5|EMB1[24]0|F(OKKER)?(28|50|70|100)|BAE146|AVRORJ|SAAB(340|2000)|SF340|DO328|FALCON(50|900|2000|7X|8X|6X)|F(2000|900|7X|8X)|CL(600|601|604|605|650)|CHALLENGER|GLOBAL|GLEX|GLF[456]|G(450|500|550|600|650|700))/;
 function isCS25_(data, t) { var k = String(normType_(t) || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), o = (data.settings && data.settings.cs25) || {}; return Object.prototype.hasOwnProperty.call(o, k) ? !!o[k] : CS25_RX_.test(k); }
+/* Page de garde, comme la première page d'un vrai carnet : à gauche le titre, à droite la fiche du titulaire */
+function pdfTitlePage(doc, data, flights, grand, fwd, nPages) {
+  var S0 = data.settings || {}, G = PDFC.line, T = PDFC.title;
+  pdfPaper(doc, true);
+  // double filet d'encadrement, coins dorés
+  pdfDraw(doc, G); doc.setLineWidth(0.9); doc.rect(9, 9, 279, 192); doc.setLineWidth(0.25); doc.rect(11.5, 11.5, 274, 187);
+  pdfDraw(doc, T); doc.setLineWidth(0.6);
+  [[11.5, 11.5, 1, 1], [285.5, 11.5, -1, 1], [11.5, 198.5, 1, -1], [285.5, 198.5, -1, -1]].forEach(function (c) {
+    doc.line(c[0] + c[2] * 3, c[1] + c[3] * 3, c[0] + c[2] * 15, c[1] + c[3] * 3); doc.line(c[0] + c[2] * 3, c[1] + c[3] * 3, c[0] + c[2] * 3, c[1] + c[3] * 15);
+  });
+  // pli central, comme un carnet ouvert
+  pdfDraw(doc, [210, 222, 214]); doc.setLineWidth(0.3); doc.setLineDashPattern([1, 1.4], 0); doc.line(148.5, 18, 148.5, 192); doc.setLineDashPattern([], 0);
+
+  // ---- page de gauche : le titre
+  var cx = 80;
+  pdfEmblem(doc, cx, 52, 92);
+  pdfInk(doc, T); doc.setFont('times', 'bold'); doc.setFontSize(30);
+  doc.text('CARNET DE VOL', cx, 92, { align: 'center' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(11.5); doc.setCharSpace(1.6);
+  var plw = doc.getTextWidth('PILOT LOGBOOK') + 1.6 * 12; doc.text('PILOT LOGBOOK', cx - plw / 2, 101); doc.setCharSpace(0);
+  pdfDraw(doc, T); doc.setLineWidth(0.5); doc.line(cx - 22, 107, cx + 22, 107);
+  doc.setFont('times', 'italic'); doc.setFontSize(10.5); pdfInk(doc, PDFC.ink);
+  doc.text('Carnet de vol du pilote', cx, 116, { align: 'center' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(110, 120, 115);
+  doc.text('Colonnes au format EASA (AMC1 FCL.050)', cx, 122, { align: 'center' });
+  // carnet en chiffres
+  var d0 = flights.length ? flights[0].date : '', d1 = flights.length ? flights[flights.length - 1].date : '';
+  var stats = [['PREMIÈRE ENTRÉE', d0 ? dmy4(d0) : '—'], ['DERNIÈRE ENTRÉE', d1 ? dmy4(d1) : '—'], ['ENTRÉES', String(flights.length)], ['PAGES', String(nPages)]];
+  var bx = 27, bw = 106, by = 140, cw = bw / 4;
+  pdfDraw(doc, G); doc.setLineWidth(0.3); doc.rect(bx, by, bw, 17);
+  stats.forEach(function (st, i) {
+    var x = bx + i * cw; if (i) doc.line(x, by, x, by + 17);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(5.8); doc.setTextColor(110, 120, 115); doc.text(st[0], x + cw / 2, by + 5.5, { align: 'center' });
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); pdfInk(doc, PDFC.ink); doc.text(st[1], x + cw / 2, by + 12.5, { align: 'center' });
+  });
+  pdfFill(doc, PDFC.shade); doc.rect(bx, by + 21, bw, 15, 'F'); pdfDraw(doc, G); doc.rect(bx, by + 21, bw, 15);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(6.5); doc.setTextColor(90, 100, 95);
+  doc.text('TEMPS DE VOL TOTAL AU ' + dmy4(todayParis()), bx + 5, by + 27);
+  if (fwd && fwd.total) { doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.text('reports du carnet précédent inclus (' + hm0_(fwd.total) + ')', bx + 5, by + 32); }
+  doc.setFont('times', 'bold'); doc.setFontSize(17); pdfInk(doc, PDFC.ink); doc.text(hm0_(grand.total || 0), bx + bw - 5, by + 31.5, { align: 'right' });
+
+  // ---- page de droite : le titulaire
+  var x0 = 166, x1 = 270, y = 30;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); pdfInk(doc, T); doc.setCharSpace(0.8);
+  doc.text('TITULAIRE DU CARNET  ·  HOLDER', x0, y); doc.setCharSpace(0);
+  pdfDraw(doc, T); doc.setLineWidth(0.4); doc.line(x0, y + 2, x1, y + 2);
+  var field = function (lab, en, val, h) {
+    y += 11;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(6.3); doc.setTextColor(110, 120, 115); doc.text(lab + '  /  ' + en, x0, y);
+    var lines = val ? doc.splitTextToSize(pdfText(val), x1 - x0 - 2) : [];
+    doc.setFont('times', 'normal'); doc.setFontSize(13); pdfInk(doc, PDFC.ink);
+    lines.slice(0, h || 1).forEach(function (l, i) { doc.text(l, x0 + 1, y + 6.5 + i * 6); });
+    pdfDraw(doc, G); doc.setLineWidth(0.2);
+    for (var i = 0; i < (h || 1); i++) doc.line(x0, y + 8 + i * 6, x1, y + 8 + i * 6);
+    y += (h || 1) * 6 - 2;
+  };
+  field('NOM ET PRÉNOM', 'NAME', S0.name || '');
+  field('ADRESSE', 'ADDRESS', String(S0.address || '').replace(/\s*\n\s*/g, ', '), 3);
+  field('LICENCE N°', 'LICENCE NUMBER', S0.licence || '');
+  field('CARNET N°', 'LOGBOOK NUMBER', S0.logbookNo || '');
+  y += 16;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(6.3); doc.setTextColor(110, 120, 115); doc.text('SIGNATURE DU TITULAIRE  /  HOLDER’S SIGNATURE', x0, y);
+  pdfDraw(doc, G); doc.setLineWidth(0.3); doc.rect(x0, y + 3, x1 - x0, 22);
+  doc.setFont('helvetica', 'italic'); doc.setFontSize(6.5); doc.setTextColor(120, 130, 125);
+  doc.text(doc.splitTextToSize('Je certifie que les inscriptions portées dans ce carnet sont exactes. — I certify that the entries in this log are true.', x1 - x0), x0, y + 31);
+  // pied
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(140, 150, 145);
+  doc.text('Édition du ' + stampFr() + ' — données conservées dans le Google Drive du titulaire', 148.5, 195, { align: 'center' });
+}
 function pdfSummary(doc, data, flights, grand, byType) {
   var SECU = !!(data && data.settings && data.settings.secuCiv), S0 = data.settings || {};
   pdfPaper(doc, true);
@@ -899,10 +968,12 @@ function makePdf(data) {
     (data.reports || []).forEach(function (r) { byType[r.type] = add_(byType[r.type] || zero_(), reportCols_(r)); });
     flights.forEach(function (f) { if (f.kind !== 'SIM') byType[f.type] = add_(byType[f.type] || zero_(), flightCols_(f)); });
 
-    pdfSummary(doc, data, flights, grand, byType);
-
     var S = SPREAD, pages = [];
     for (var i = 0; i < Math.max(flights.length, 1); i += S.rows) pages.push(flights.slice(i, i + S.rows));
+    pdfTitlePage(doc, data, flights, grand, fwd, pages.length);
+    doc.addPage();
+    pdfSummary(doc, data, flights, grand, byType);
+
     /* sommaire : pages réservées maintenant, remplies à la fin avec des liens vers chaque page */
     var PER_IDX = 2 * 30, idxN = Math.ceil(pages.length / PER_IDX), idxFirst = doc.getNumberOfPages() + 1, spreadAt = [], idxRows = [];
     for (var ix = 0; ix < idxN; ix++) { doc.addPage(); pdfPaper(doc, true); }
