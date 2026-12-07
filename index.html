@@ -1441,7 +1441,7 @@ function dlBlob(obj, name){ var b=new Blob([JSON.stringify(obj)], {type:'applica
 function dlDiag(){ var b=new Blob([JSON.stringify(DIAG)], {type:'application/json'}); var a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='diagnostic-lecture.json'; a.click(); }
 function scoreChk(c, g){ if (!g || !g.ok || !c || c.status!=='ok') return -999; return (c.totalCheck==='ok'?50:0)+(c.totalCheck==='écart'?-20:0)+c.toAdd*3-c.toReview*4+c.avgConf*10; }
 async function tryWords(label, words, W, H, force){
-  var g=GRID.read(words, W, H, force?{force:1, month:force.month, year:force.year}:{year:IMP.defaultYear||String(IMP.lastDate||'').slice(0,4)});
+  var g=GRID.read(words, W, H, force?{force:1, month:force.month, year:force.year, known:knownAcft()}:{year:IMP.defaultYear||String(IMP.lastDate||'').slice(0,4), known:knownAcft()});
   var chk=null; if (g.ok) chk=await api('dryRun', {extraction:g.ex, ctx:{lastDate:IMP.lastDate, defaultYear:IMP.defaultYear}});
   return {label:label, words:words, W:W, H:H, g:g, chk:chk, score:scoreChk(chk,g), conf:words.length?words.reduce(function(a,w){ return a+(w.c==null?1:w.c); },0)/words.length:0};
 }
@@ -1863,10 +1863,13 @@ function reanalyze(){
     toast('✓ '+s.valid+' vol(s) ajouté(s) au carnet · '+s.bilan+' bilan(s) retiré(s) · '+s.dup+' doublon(s) écarté(s) · '+s.keep+' restent à vérifier', 9000); }).catch(err);
 }
 /* ---------- Relire une page déjà importée avec le lecteur actuel (mots gardés dans le Drive : aucun appel Vision) ---------- */
+/* avions déjà dans le carnet : aident le lecteur à corriger une immatriculation ou un type mal lus */
+function knownAcft(){ var r={}, t={}, pr={}; (DATA.flights||[]).forEach(function(f){ if (f.reg) r[f.reg]=(r[f.reg]||0)+1; if (f.type) t[f.type]=(t[f.type]||0)+1; if (f.reg && f.type) pr[f.reg]=f.type; });
+  var top=function(o){ return Object.keys(o).filter(function(k){ return o[k]>=2; }); }, pairs={}; top(r).forEach(function(k){ pairs[k]=pr[k]; }); return {regs:top(r), types:top(t), pairs:pairs}; }
 function rereadable(){ var seen={}, out=[]; (DATA.review||[]).forEach(function(f){ var si=srcInfo(f.src); if (si.img && si.words && !seen[si.img]){ seen[si.img]=1; out.push(si); } }); return out; }
 async function rereadOne(si){
   var w=await api('getPageWords', si.words); if (!w || !w.words) throw new Error('mots introuvables');
-  var g=GRID.read(w.words, w.W, w.H, {year:IMP.defaultYear||String(IMP.lastDate||'').slice(0,4)});
+  var g=GRID.read(w.words, w.W, w.H, {year:IMP.defaultYear||String(IMP.lastDate||'').slice(0,4), known:knownAcft()});
   if (!g.ok) throw new Error(g.why||'page non lue');
   (g.ex.rows||[]).forEach(function(row){ if (row.boxUp) row.box=row.boxUp; delete row.boxUp; });
   return api('reingestPage', {img:si.img, words:si.words, file:si.file, page:si.page, extraction:g.ex, ctx:{lastDate:'', defaultYear:IMP.defaultYear}});
