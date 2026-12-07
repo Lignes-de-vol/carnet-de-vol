@@ -515,6 +515,9 @@ var GRID = (function () {
     var allT = words.map(function (w) { return key(w.t); }).join(' ');
     if (/RECAPITULATION|RECAPITULATIF|BILANANNUEL/.test(allT.replace(/ /g, '')) && (words.map(function (w) { return w.t; }).join(' ').match(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g) || []).length < 3)
       return { ok: false, recap: true, why: 'page de récapitulation (totaux), ignorée', ex: { isLogbookPage: false, rows: [], comment: 'page de récapitulation / bilan : aucun vol à reprendre' } };
+    /* sommaire d'un carnet exporté par l'appli : rien à reprendre */
+    if (/SOMMAIRE.{0,12}INDEXOFPAGES|^SOMMAIRE|TITULAIREDUCARNET/.test(allT.replace(/ /g, '')))
+      return { ok: false, recap: true, why: 'page de garde ou sommaire du carnet, ignorée', ex: { isLogbookPage: false, rows: [], comment: 'sommaire : aucun vol à reprendre' } };
     if (ws.length < 8) return { ok: false, why: 'trop peu de texte', ex: { isLogbookPage: false, rows: [] } };
     var ang = opt.noSkew ? 0 : skewOf(ws);
     rotate(ws, ang, W, H);
@@ -1305,6 +1308,6 @@ var GRID = (function () {
     });
   }
 
-  return { VERSION: '7 déc. A', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
+  return { VERSION: '7 déc. C', read: read, monthOf: monthOf, pdfWords: pdfWords, tessWords: tessWords, dur: dur, tod: tod, typeReg: typeReg, TEMPLATES: TEMPLATES, _norm: norm };
 })();
 if (typeof module !== 'undefined') module.exports = GRID;
