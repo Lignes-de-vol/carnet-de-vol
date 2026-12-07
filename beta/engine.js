@@ -519,7 +519,9 @@ function processExtraction_(ex, ctx) {
     }
     var label = (f.kind === 'SIM' ? (f.simType || 'FSTD') : (f.reg || f.type));
     var rep = { line: c.line, date: f.date, acft: label, total: f.total, conf: c.score };
-    if (c.dup === 'certain' || (c.dup === 'possible' && pageRescanned)) {
+    /* relecture de la même page : un vol identique déjà tiré de cette image est forcément le même */
+    var sameImg = false; try { sameImg = !!(c.dupOf && ctx.src && ctx.src.img && JSON.parse(c.dupOf.src || '{}').img === ctx.src.img); } catch (e) {}
+    if (c.dup === 'certain' || (c.dup === 'possible' && (pageRescanned || sameImg))) {
       out.dupes++; rep.status = 'doublon'; rep.note = 'déjà dans le carnet (' + (c.dupOf.date || '') + ' ' + (c.dupOf.depTime || '') + ')';
       out.report.push(rep); return;
     }
