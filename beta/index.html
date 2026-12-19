@@ -100,12 +100,14 @@ nav .plus{width:58px;height:58px;border-radius:50%;background:var(--gold);color:
 .gbtn b{font-size:19px;color:#4285f4}
 .rep input{min-height:36px;padding:6px;font-size:14px}
 .rep td{padding:2px}
+/* ligne du vol qu'on vient d'enregistrer : surlignée un instant */
+.flash, .flash td{animation:flashrow 2.6s ease-out}
+@keyframes flashrow{0%,35%{background:#f8e3a6}100%{background:transparent}}
 #saveFab{position:fixed;z-index:60;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));display:none;align-items:center;gap:8px;border:1px solid rgba(255,235,180,.7);border-radius:26px;
   background:linear-gradient(180deg,#f3d27c,var(--gold) 55%,#c4952f);color:var(--leather);font:inherit;font-weight:800;font-size:15px;padding:10px 18px;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer}
 #saveFab.show{display:flex} #saveFab small{font-weight:600;opacity:.75;font-size:12px}
 #saveFab .spin{width:14px;height:14px;border:2px solid rgba(20,32,26,.3);border-top-color:var(--leather);border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-body.bookpage #saveFab{bottom:14px}
 .hplus{position:absolute;right:56px;top:calc(7px + env(safe-area-inset-top));background:linear-gradient(180deg,#f3d27c,var(--gold) 55%,#c4952f);color:var(--leather);border:1px solid rgba(255,235,180,.7);border-radius:26px;font:inherit;font-weight:800;font-size:15px;padding:5px 16px 5px 5px;display:flex;align-items:center;gap:8px;box-shadow:0 3px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.5);cursor:pointer;white-space:nowrap;letter-spacing:.2px}
 .hplus:active{transform:translateY(1px);box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .hplus .ic{width:34px;height:34px;flex:none;display:block}
@@ -466,6 +468,7 @@ document.querySelectorAll('nav button').forEach(function(b){
   b.addEventListener('click', function(){ var v=b.getAttribute('data-v'); if(v==='new') openForm(null); else show(v); });
 });
 function show(v){
+  setTimeout(function(){ onSaveState(SAVE.dirty); }, 0);
   VIEW=v; window.scrollTo(0,0); document.body.classList.remove('bookpage'); document.body.classList.remove('tablepage');
   document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===v); });
   render();
@@ -676,7 +679,7 @@ function renderBook(){
   if (BOOK.p>0) h+='<button class="bkexit" onclick="BOOK.p=-1;renderBook()">Sommaire</button>';
   $('app').innerHTML=h;
   if (BOOK.last!==BOOK.p){ BOOK.last=BOOK.p; window.scrollTo(0,0); }   /* nouvelle page : on repart du haut */
-  document.body.classList.toggle('bookpage', BOOK.p>0);
+  document.body.classList.toggle('bookpage', BOOK.p>0); onSaveState(SAVE.dirty);
   var el=document.querySelector('.single,.recap,.sommaire,.cover'); if (el) bookSwipe(el);
 }
 function bookGo(d){
@@ -1176,11 +1179,28 @@ function submit(){
     var ent={num:out.acNum, reg:out.reg, type:out.type, cat:out.cat};
     if (i<0) { fl.push(ent); learn=fl; } else if (fl[i].reg!==ent.reg || fl[i].type!==ent.type || fl[i].cat!==ent.cat) { fl[i]=ent; learn=fl; }
   }
+  var had={}; (DATA.flights||[]).forEach(function(f){ had[f.id]=1; });
   api('saveFlight', out).then(function(d){ return learn ? api('saveSettings', {fleet:learn}) : d; }).then(function(d){
     DATA=d; fillLists(); busy(false);
     if (e.reviewId){ toast('Ligne validée ✓'); show(DATA.review.length?'review':'import'); return; }
-    toast(e.id?'Vol modifié ✓':'Vol enregistré ✓'); show('home');
+    /* retour au carnet, sur la ligne du vol enregistré */
+    var fid=e.id && had[e.id] ? e.id : ((DATA.flights||[]).filter(function(f){ return !had[f.id]; })[0]||{}).id;
+    toast(e.id?'Vol modifié ✓':'Vol enregistré ✓');
+    if (fid) focusFlight(fid); else show('home');
   }).catch(err);
+}
+function focusFlight(id){
+  if (LOGMODE==='book'){
+    var idx=sortFlights_(DATA.flights||[]).map(function(f){ return f.id; }).indexOf(id);
+    if (idx>=0){ BOOK.p=Math.floor(idx/SPREAD.rows)+1; BOOK.dir=0; }
+  }
+  show('log');
+  setTimeout(function(){
+    var el=document.querySelector('[onclick="openForm(\''+String(id).replace(/["\\]/g,'')+'\')"]'); if (!el) return;
+    el.scrollIntoView({block:'center', behavior:'smooth'});
+    var sc=el.closest('.pgt,.lb'); if (sc && sc.scrollWidth>sc.clientWidth) sc.scrollLeft=0;
+    el.classList.add('flash'); setTimeout(function(){ el.classList.remove('flash'); }, 2600);
+  }, 120);
 }
 function busy(on){ var b=$('saveBtn'); if (b){ b.disabled=on; b.textContent=on?'Enregistrement…':(EDIT&&EDIT.id?'Enregistrer les modifications':'Enregistrer le vol'); } }
 function err(e){ busy(false); toast('Erreur : '+(e&&e.message?e.message:e), 4000); }
@@ -1193,6 +1213,9 @@ function onSaveState(n){
   SAVE.dirty=n;
   var b=$('saveFab'); if (!b) return;
   b.classList.toggle('show', n>0 || SAVE.busy);
+  /* juste au-dessus de la barre du bas, sans jamais la recouvrir */
+  var nv=document.querySelector('nav'); var nh=nv && !nv.classList.contains('hidden') && getComputedStyle(nv).display!=='none' ? nv.getBoundingClientRect().height : 0;
+  b.style.bottom=(nh+12)+'px';
   b.innerHTML=SAVE.busy?'<span class="spin"></span> Sauvegarde…':'💾 Sauvegarder <small>'+n+' modif.</small>';
   if (VIEW==='home' && !SAVE.busy) { var pl=document.querySelector('.pdf'); if (pl) pl.outerHTML=pdfLine(); }
 }
