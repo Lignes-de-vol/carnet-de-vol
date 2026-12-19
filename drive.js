@@ -199,10 +199,11 @@ function openCarnet(onStep) {
       if (STORE.version < DATA_VERSION) {
         mig = snapshot('avant-mise-a-jour-v' + STORE.version).then(function () {
           for (var v = STORE.version + 1; v <= DATA_VERSION; v++) { if (MIGRATIONS[v]) STORE = MIGRATIONS[v](STORE); STORE.version = v; }
-          return persist();
+          return persistNow();
         });
       }
-      return mig.then(function () { return isNew ? null : dailySnapshot(); }).catch(function (e) { console.warn('sauvegarde quotidienne', e); });
+      return mig.then(function () { return recoverPending().then(function (r) { DRV.recovered = r; }); })
+        .then(function () { return isNew ? null : dailySnapshot(); }).catch(function (e) { console.warn('sauvegarde quotidienne', e); });
     });
 }
 /** Bêta : au premier lancement, on part d'une COPIE des données de la version stable (jamais modifiées). */
@@ -259,7 +260,20 @@ function mergeStores(remote, local) {
   s.imports = mergeList(remote.imports, local.imports, {});
   return s;
 }
+/* Enregistrement : chaque modification est gardée tout de suite dans le téléphone (copie locale, instantané),
+   et n'est envoyée dans le Drive que sur « Sauvegarder », ou quand on quitte l'appli / la page.
+   Si l'envoi n'a pas pu se faire (réseau, fermeture brutale), la copie locale est reprise à la prochaine ouverture. */
+var DIRTY = 0;
+function pendingKey() { return 'cdv_pending_' + (CONFIG.channel || 'stable') + '_' + ((DRV.user && DRV.user.emailAddress) || ''); }
+function notifyDirty() { try { if (typeof onSaveState === 'function') onSaveState(DIRTY); } catch (e) {} }
 function persist() {
+  DIRTY++; STORE.pdfStale = true;
+  try { localStorage.setItem(pendingKey(), JSON.stringify(STORE)); } catch (e) {}
+  notifyDirty();
+  return Promise.resolve();
+}
+function persistNow() {
+  var gen = DIRTY;
   var job = SAVE_CHAIN.then(function () {
     return getMeta(DRV.data.id, 'id,version,trashed').then(function (meta) {
       if (meta.trashed) throw new Error('Le fichier ' + DATA_FILE + ' est dans la corbeille de ton Drive : restaure-le.');
@@ -269,10 +283,23 @@ function persist() {
     }).then(function () {
       STORE.saved = nowIso();
       return uploadReplace(DRV.data.id, 'application/json', new Blob([JSON.stringify(STORE)], { type: 'application/json' }));
-    }).then(function (r) { DRV.dataVersion = String(r.version); });
+    }).then(function (r) {
+      DRV.dataVersion = String(r.version);
+      DIRTY = Math.max(0, DIRTY - gen);   /* ce qui a été modifié pendant l'envoi reste à sauvegarder */
+      try { if (!DIRTY) localStorage.removeItem(pendingKey()); else localStorage.setItem(pendingKey(), JSON.stringify(STORE)); } catch (e) {}
+      notifyDirty();
+    });
   });
   SAVE_CHAIN = job.catch(function () {});
   return job;
+}
+/* À l'ouverture : modifications restées dans le téléphone (appli fermée avant l'envoi) → fusionnées et envoyées */
+function recoverPending() {
+  var t = null; try { t = localStorage.getItem(pendingKey()); } catch (e) {}
+  if (!t) return Promise.resolve(false);
+  var loc; try { loc = normalizeStore(JSON.parse(t)); } catch (e) { return Promise.resolve(false); }
+  STORE = mergeStores(STORE, loc); DIRTY = 1;
+  return persistNow().then(function () { return true; }, function () { notifyDirty(); return true; });
 }
 function tomb(kind, id) { STORE.deleted[kind].push(id); }
 
@@ -294,6 +321,8 @@ function readerSettings() { return { threshold: Number(STORE.settings.threshold)
 
 var SERVER = {
   getData: function () { return publicData(); },
+  saveNow: function () { return persistNow().then(function () { return { dirty: DIRTY }; }); },
+  saveState: function () { return { dirty: DIRTY, pdfStale: !!STORE.pdfStale, recovered: !!DRV.recovered }; },
   saveFlight: function (f) {
     var reviewId = f.reviewId; delete f.reviewId;
     f.id = f.id || uuid(); f.updated = nowIso();
@@ -478,8 +507,8 @@ var SERVER = {
           }).then(function () { return r; });
         });
       }).then(function (r) {
-        STORE.pdf = { id: r.id, url: r.webViewLink || (STORE.pdf && STORE.pdf.url) || '', date: stampFr() };
-        return persist().then(function () { return { url: STORE.pdf.url, date: STORE.pdf.date, folder: DRV.root.name, warn: '' }; });
+        STORE.pdf = { id: r.id, url: r.webViewLink || (STORE.pdf && STORE.pdf.url) || '', date: stampFr() }; STORE.pdfStale = false;
+        return persistNow().then(function () { return { url: STORE.pdf.url, date: STORE.pdf.date, folder: DRV.root.name, warn: '' }; });
       });
     });
   },

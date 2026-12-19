@@ -100,6 +100,12 @@ nav .plus{width:58px;height:58px;border-radius:50%;background:var(--gold);color:
 .gbtn b{font-size:19px;color:#4285f4}
 .rep input{min-height:36px;padding:6px;font-size:14px}
 .rep td{padding:2px}
+#saveFab{position:fixed;z-index:60;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));display:none;align-items:center;gap:8px;border:1px solid rgba(255,235,180,.7);border-radius:26px;
+  background:linear-gradient(180deg,#f3d27c,var(--gold) 55%,#c4952f);color:var(--leather);font:inherit;font-weight:800;font-size:15px;padding:10px 18px;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer}
+#saveFab.show{display:flex} #saveFab small{font-weight:600;opacity:.75;font-size:12px}
+#saveFab .spin{width:14px;height:14px;border:2px solid rgba(20,32,26,.3);border-top-color:var(--leather);border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+body.bookpage #saveFab{bottom:14px}
 .hplus{position:absolute;right:56px;top:calc(7px + env(safe-area-inset-top));background:linear-gradient(180deg,#f3d27c,var(--gold) 55%,#c4952f);color:var(--leather);border:1px solid rgba(255,235,180,.7);border-radius:26px;font:inherit;font-weight:800;font-size:15px;padding:5px 16px 5px 5px;display:flex;align-items:center;gap:8px;box-shadow:0 3px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.5);cursor:pointer;white-space:nowrap;letter-spacing:.2px}
 .hplus:active{transform:translateY(1px);box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .hplus .ic{width:34px;height:34px;flex:none;display:block}
@@ -280,6 +286,7 @@ table.sheet.rt{min-width:620px} table.sheet.rt td{height:24px} table.sheet.rt tr
 <div id="demo" class="demo hidden">Mode démo (identifiant Google non configuré dans config.js) : données stockées dans ce navigateur seulement</div>
 <div id="betaBar" class="demo hidden" style="background:#a8322a;color:#fff">VERSION BÊTA — tu travailles sur une copie de ton carnet (dossier « Carnet de vol (bêta) »)</div>
 <div id="reauth" class="reauth hidden"><div class="card" style="max-width:360px;margin:30vh auto 0;text-align:center"><b>Connexion Google expirée</b><div class="hint" style="margin:8px 0 14px">Par sécurité, Google demande de te reconnecter environ toutes les heures.</div><button class="btn" id="reauthBtn">Se reconnecter</button></div></div>
+<button id="saveFab" onclick="saveAll()" aria-label="Sauvegarder"></button>
 <header><div class="t"><img src="logo-amber.png" alt="" style="height:20px;width:auto;vertical-align:middle"> <span id="brand">CARNET DE VOL</span><span style="font-weight:400;letter-spacing:1px;color:#c9d6e6">· PILOT LOGBOOK</span></div><div class="s" id="hsub">Chargement…</div><button class="hplus" onclick="openForm(null)" aria-label="Ajouter un vol"><svg class="ic" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#1d2a3a" stroke="#f3d27c" stroke-width="1.5"/><path d="M20 7.5c1.1 0 1.8 1 1.8 2.2v6.8l9.2 5.4v2.6l-9.2-2.7v6l2.6 2v2l-4.4-1.2-4.4 1.2v-2l2.6-2v-6l-9.2 2.7v-2.6l9.2-5.4V9.7c0-1.2.7-2.2 1.8-2.2z" fill="#f3d27c"/><circle cx="30.5" cy="10" r="7" fill="#2e9b5c" stroke="#fff" stroke-width="1.6"/><path d="M30.5 6.4v7.2M26.9 10h7.2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg><b>Ajouter un vol</b></button><button class="gear" onclick="show('settings')" aria-label="Réglages">⚙</button></header>
 <main id="app"><div class="loading">Chargement du carnet…</div></main>
 <nav>
@@ -335,7 +342,7 @@ var mock = {
   setBackupFolder: function(link){ var m=demoLoad(); m.backup=link?{custom:true,name:'Mon dossier (démo)',url:'',warn:''}:null; demoSave(); return demoData(); },
   backupPdf: function(){ var d=new Date(); var m=demoLoad(); m.pdf={url:'', date:pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes()), demo:true}; demoSave(); return m.pdf; }
 };
-/* Toute modification du carnet déclenche un nouveau PDF de sauvegarde (regroupé si plusieurs modifications s'enchaînent). */
+/* Les modifications restent dans le téléphone jusqu'à « Sauvegarder » ou la sortie de l'appli ; le PDF est refait à la sauvegarde. */
 var MUTATING=['saveFlight','deleteFlight','saveSettings','saveReports','validateReview','rejectReview','ingestPage','saveDocument','deleteDocument','importOldVersion'];
 var pdfTimer=null;
 function schedulePdf(){ clearTimeout(pdfTimer); pdfTimer=setTimeout(function(){ if (typeof IMP!=='undefined' && IMP.running){ schedulePdf(); return; } backup(); }, 1500); }
@@ -343,7 +350,7 @@ function api(fn){
   var args = Array.prototype.slice.call(arguments, 1);
   return new Promise(function(res, rej){
     if (IS_GAS) { Promise.resolve().then(function(){ return SERVER[fn].apply(null, args); })
-      .then(function(r){ if (MUTATING.indexOf(fn)>=0) schedulePdf(); res(r===undefined||r===null ? r : JSON.parse(JSON.stringify(r))); }).catch(rej); }
+      .then(function(r){ res(r===undefined||r===null ? r : JSON.parse(JSON.stringify(r))); }).catch(rej); }
     else setTimeout(function(){ try { res(mock[fn].apply(null, args)); } catch(e){ rej(e); } }, fn==='backupPdf'?700:80);
   });
 }
@@ -491,9 +498,10 @@ function pdfLine(){
   var p=DATA.pdf||{};
   var dot = PDF_STATE==='busy' ? '<span class="dot busy"></span>Sauvegarde PDF en cours…'
           : PDF_STATE==='err' ? '<span class="dot err"></span>Échec de la sauvegarde PDF'
-          : p.date ? '<span class="dot"></span>PDF Drive à jour · '+esc(p.date) : '<span class="dot err"></span>Pas encore de PDF';
-  return '<div class="pdf"><div>'+dot+(p.url&&PDF_STATE!=='busy'?' · <a href="'+esc(p.url)+'" target="_blank">Ouvrir</a>':'')+'</div>'+
-         '<button class="mini" onclick="backup()">Sauvegarder</button></div>';
+          : SAVE.dirty ? '<span class="dot busy"></span>'+SAVE.dirty+' modification(s) non sauvegardée(s)'
+          : p.date ? '<span class="dot"></span>Tout est sauvegardé · PDF du '+esc(p.date) : '<span class="dot err"></span>Pas encore de PDF';
+  return '<div class="pdf"><div>'+dot+(p.url&&PDF_STATE!=='busy'?' · <a href="'+esc(p.url)+'" target="_blank">Ouvrir le PDF</a>':'')+'</div>'+
+         '<button class="mini" onclick="saveAll()">Sauvegarder</button></div>';
 }
 function renderHome(){
   var T=totals(), g=T.grand, r90=since(90), r365=since(365);
@@ -1179,6 +1187,28 @@ function err(e){ busy(false); toast('Erreur : '+(e&&e.message?e.message:e), 4000
 
 /* =========================================================== Sauvegarde PDF */
 var pdfQueued=false, pdfRunning=false;
+/* =========================================================== Sauvegarde (bouton, ou en quittant l'appli) */
+var SAVE={dirty:0, busy:false};
+function onSaveState(n){
+  SAVE.dirty=n;
+  var b=$('saveFab'); if (!b) return;
+  b.classList.toggle('show', n>0 || SAVE.busy);
+  b.innerHTML=SAVE.busy?'<span class="spin"></span> Sauvegarde…':'💾 Sauvegarder <small>'+n+' modif.</small>';
+  if (VIEW==='home' && !SAVE.busy) { var pl=document.querySelector('.pdf'); if (pl) pl.outerHTML=pdfLine(); }
+}
+/* Bouton : envoie les données dans le Drive puis refait le PDF */
+function saveAll(){
+  if (!IS_GAS){ backup(); return; }
+  if (SAVE.busy) return;
+  SAVE.busy=true; onSaveState(SAVE.dirty);
+  api('saveNow').then(function(){ SAVE.busy=false; onSaveState(0); toast('Carnet sauvegardé dans ton Drive ✓', 1800); backup(); })
+    .catch(function(e){ SAVE.busy=false; onSaveState(SAVE.dirty); toast('⚠ Sauvegarde impossible : '+(e&&e.message?e.message:e)+' — tes modifications restent gardées dans ce téléphone.', 7000); });
+}
+/* En quittant (autre appli, onglet fermé, écran verrouillé) : les données partent tout de suite ; le PDF sera refait à la prochaine ouverture */
+function flushOnLeave(){ if (IS_GAS && SAVE.dirty && !SAVE.busy && typeof SERVER!=='undefined') { SAVE.busy=true; SERVER.saveNow().then(function(){ SAVE.busy=false; onSaveState(0); }, function(){ SAVE.busy=false; }); } }
+document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='hidden') flushOnLeave(); });
+window.addEventListener('pagehide', flushOnLeave);
+window.addEventListener('beforeunload', function(e){ if (SAVE.dirty){ flushOnLeave(); e.preventDefault(); e.returnValue=''; } });
 function backup(){
   if (pdfRunning){ pdfQueued=true; return; }
   pdfRunning=true; PDF_STATE='busy'; if (VIEW==='home'||VIEW==='settings') render();
@@ -1356,7 +1386,7 @@ async function runImport(){
   IMP.running=false; wakeOff();
   try { DATA=await api('getData'); fillLists(); } catch(e){}
   render(); updateImportUI();
-  if (IMP.stats.added||IMP.stats.review) schedulePdf();
+  /* import terminé : rien n'est envoyé tant qu'on n'a pas sauvegardé (ou quitté l'appli) */
 }
 async function waitIfPaused(){ while (IMP.paused && !IMP.stop) await sleep(400); }
 
@@ -2237,7 +2267,12 @@ function delDoc(){
 /* =========================================================== Démarrage */
 function loadApp(){
   api('getData').then(function(d){ DATA=d; fillLists(); VIEW='home'; render();
-    if (!d.settings.onboarded){ VIEW='welcome'; render(); } })
+    if (!d.settings.onboarded){ VIEW='welcome'; render(); }
+    if (IS_GAS) api('saveState').then(function(st){
+      onSaveState(st.dirty);
+      if (st.recovered) toast(st.dirty?'⚠ Des modifications non envoyées ont été retrouvées : appuie sur Sauvegarder.':'Modifications de ta dernière visite retrouvées et sauvegardées ✓', 5000);
+      if (!st.dirty && st.pdfStale) setTimeout(backup, 1500);   /* PDF pas refait la dernière fois (appli quittée) */
+    }); })
   .catch(function(e){ $('app').innerHTML='<div class="card warn">Impossible de charger le carnet : '+esc(e&&e.message?e.message:e)+'</div>'; });
 }
 function showLogin(msg){
