@@ -11,11 +11,11 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Carnet de vol">
 <script src="config.js"></script>
-<script src="engine.js?v=201226a"></script>
-<script src="drive.js?v=201226a"></script>
-<script src="hdv.js?v=201226a"></script>
-<script src="grid.js?v=201226a"></script>
-<script src="docreader.js?v=201226a"></script>
+<script src="engine.js?v=201226b"></script>
+<script src="drive.js?v=201226b"></script>
+<script src="hdv.js?v=201226b"></script>
+<script src="grid.js?v=201226b"></script>
+<script src="docreader.js?v=201226b"></script>
 <style>
 :root{
   --leather:#13233d; --leather2:#1d3354; --gold:#e2a052; --gold2:#f6d8b0;
@@ -307,7 +307,7 @@ var AI_ON = CONFIG.ai === true;
 /* Lecture des pages manuscrites : relais Cloud Vision plafonné (gratuit), adresse dans config.js (visionRelay). */
 var RELAY = (CONFIG.visionRelay && /^https:\/\//.test(CONFIG.visionRelay)) ? CONFIG.visionRelay : '';
 var DEMO = !CONFIG.clientId || /COLLE|XXXX/i.test(CONFIG.clientId);
-var APP_VERSION='20 déc. A';   /* affichée dans ⚙ Réglages, en bas : permet de vérifier que la dernière mise à jour est bien en ligne */
+var APP_VERSION='20 déc. B';   /* affichée dans ⚙ Réglages, en bas : permet de vérifier que la dernière mise à jour est bien en ligne */
 var IS_GAS = !DEMO;   /* « vrai » stockage (Drive de l'utilisateur) ; le nom est hérité de la version Apps Script */
 var DEMO_SEED_REPORTS = [];
 var mem = null;

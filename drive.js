@@ -153,6 +153,19 @@ function normalizeStore(s) {
   for (var k in e) if (s[k] === undefined) s[k] = e[k];
   for (var k2 in DEFAULT_SETTINGS) if (s.settings[k2] === undefined) s.settings[k2] = DEFAULT_SETTINGS[k2];
   ['flights', 'review', 'documents'].forEach(function (k3) { if (!s.deleted[k3]) s.deleted[k3] = []; });
+  dropValidated(s);
+  return s;
+}
+/* Une ligne « à vérifier » déjà validée (elle est passée dans le carnet avec le même id) ne doit jamais revenir :
+   on la retire de la liste et on la marque comme traitée, pour qu'aucune copie plus ancienne ne la fasse réapparaître. */
+function dropValidated(s) {
+  var inLog = {}; (s.flights || []).forEach(function (f) { if (f && f.id) inLog[f.id] = 1; });
+  var dead = {}; (s.deleted.review || []).forEach(function (id) { dead[id] = 1; });
+  s.review = (s.review || []).filter(function (r) {
+    if (!r || !inLog[r.id]) return true;
+    if (!dead[r.id]) { s.deleted.review.push(r.id); dead[r.id] = 1; }
+    return false;
+  });
   return s;
 }
 /** Migrations du format (une fonction par version). Une copie de sécurité est faite avant. */
@@ -258,7 +271,7 @@ function mergeStores(remote, local) {
     s[k] = mergeList(remote[k], local[k], dead);
   });
   s.imports = mergeList(remote.imports, local.imports, {});
-  return s;
+  return dropValidated(s);
 }
 /* Enregistrement : chaque modification est gardée tout de suite dans le téléphone (copie locale, instantané),
    et n'est envoyée dans le Drive que sur « Sauvegarder », ou quand on quitte l'appli / la page.
@@ -345,6 +358,7 @@ var SERVER = {
     var now = nowIso();
     STORE.review = STORE.review.filter(function (r) {
       if (ids.indexOf(r.id) < 0) return true;
+      tomb('review', r.id);   /* sinon la copie du Drive la refait apparaître à la reconnexion */
       r.updated = now; r.doubts = r.doubts ? 'validé : ' + r.doubts : ''; if (r.type) r.type = normType_(r.type); STORE.flights.push(r); return false;
     });
     return persist().then(publicData);
