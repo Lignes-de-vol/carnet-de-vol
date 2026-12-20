@@ -11,11 +11,11 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Carnet de vol">
 <script src="config.js"></script>
-<script src="engine.js"></script>
-<script src="drive.js"></script>
-<script src="hdv.js"></script>
-<script src="grid.js"></script>
-<script src="docreader.js"></script>
+<script src="engine.js?v=201226a"></script>
+<script src="drive.js?v=201226a"></script>
+<script src="hdv.js?v=201226a"></script>
+<script src="grid.js?v=201226a"></script>
+<script src="docreader.js?v=201226a"></script>
 <style>
 :root{
   --leather:#13233d; --leather2:#1d3354; --gold:#e2a052; --gold2:#f6d8b0;
@@ -307,6 +307,7 @@ var AI_ON = CONFIG.ai === true;
 /* Lecture des pages manuscrites : relais Cloud Vision plafonné (gratuit), adresse dans config.js (visionRelay). */
 var RELAY = (CONFIG.visionRelay && /^https:\/\//.test(CONFIG.visionRelay)) ? CONFIG.visionRelay : '';
 var DEMO = !CONFIG.clientId || /COLLE|XXXX/i.test(CONFIG.clientId);
+var APP_VERSION='20 déc. A';   /* affichée dans ⚙ Réglages, en bas : permet de vérifier que la dernière mise à jour est bien en ligne */
 var IS_GAS = !DEMO;   /* « vrai » stockage (Drive de l'utilisateur) ; le nom est hérité de la version Apps Script */
 var DEMO_SEED_REPORTS = [];
 var mem = null;
@@ -902,7 +903,7 @@ function renderSettings(){
     '<div class="hint">Tu utilisais la version « Google Apps Script » ? Ouvre ta feuille <b>Carnet de vol – base de données</b> dans Google Drive › Fichier › Télécharger › <b>Microsoft Excel (.xlsx)</b>, puis choisis ce fichier ici. Vols, lignes à vérifier, reports et fiches de licences sont repris ; rien n\'est importé deux fois.</div>'+
     '<div class="pick" style="justify-content:flex-start"><label>📥 Choisir le fichier .xlsx<input type="file" id="oldXlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div><div id="oldRes" class="hint">'+(OLDRES||'')+'</div></div>';
   if (IS_GAS && DATA.user) h+='<div class="card"><h3>Compte</h3><div style="font-size:15px">'+esc(DATA.user.displayName||'')+'<br><span class="hint">'+esc(DATA.user.emailAddress||'')+'</span></div><br>'+
-    '<button class="btn sec" onclick="signOut()">Se déconnecter</button><div class="hint" style="margin-top:10px">'+LEGAL_LINKS+'</div><div class="hint" style="margin-top:8px">Version '+esc(DATA.channel==='beta'?'bêta':'stable')+' · format des données v'+DATA_VERSION+' · lecteur '+esc((window.GRID&&GRID.VERSION)||'ancien')+'</div></div>';
+    '<button class="btn sec" onclick="signOut()">Se déconnecter</button><div class="hint" style="margin-top:10px">'+LEGAL_LINKS+'</div><div class="hint" style="margin-top:8px">Appli <b>'+APP_VERSION+'</b> · version '+esc(DATA.channel==='beta'?'bêta':'stable')+' · format des données v'+DATA_VERSION+' · lecteur '+esc((window.GRID&&GRID.VERSION)||'ancien')+'</div></div>';
   h+='<div class="card hint">Saisie des durées : 1:30 · 1h30 · 130 · 1,5 · 90m. Les heures de bloc sont en UTC ; le total se calcule tout seul (passage de minuit géré).</div>';
   $('app').innerHTML=h;
   document.querySelectorAll('[data-seg="th"] button').forEach(function(b){ b.addEventListener('click', function(){
@@ -1152,7 +1153,11 @@ function bindForm(){
   var del=$('delBtn'); if (del) del.addEventListener('click', function(){
     if (!confirm('Supprimer définitivement cette entrée ?')) return;
     busy(true);
-    api('deleteFlight', EDIT.id).then(function(d){ DATA=d; fillLists(); busy(false); toast('Entrée supprimée'); show('log'); }).catch(err);
+    var near=nearestFlight(EDIT.id);
+    api('deleteFlight', EDIT.id).then(function(d){ DATA=d; fillLists(); busy(false); toast('Entrée supprimée');
+      /* retour au carnet, sur le vol le plus proche en date de celui supprimé */
+      if (near && (DATA.flights||[]).some(function(f){ return f.id===near; })) focusFlight(near); else show('log');
+    }).catch(err);
   });
 }
 function submit(){
@@ -1188,6 +1193,15 @@ function submit(){
     toast(e.id?'Vol modifié ✓':'Vol enregistré ✓');
     if (fid) focusFlight(fid); else show('home');
   }).catch(err);
+}
+/* vol le plus proche en date (avant ou après) de l'entrée id, sans compter celle-ci */
+function nearestFlight(id){
+  var L=sortFlights_(DATA.flights||[]), i=L.map(function(f){ return f.id; }).indexOf(id); if (i<0) return null;
+  var t=function(f){ var x=Date.parse(String(f&&f.date||'').slice(0,10)); return isNaN(x)?null:x; };
+  var me=t(L[i]), a=L[i-1], b=L[i+1];
+  if (!a) return b?b.id:null; if (!b) return a.id;
+  var da=me==null||t(a)==null?0:Math.abs(me-t(a)), db=me==null||t(b)==null?0:Math.abs(t(b)-me);
+  return db<da ? b.id : a.id;
 }
 function focusFlight(id){
   if (LOGMODE==='book'){
@@ -2288,7 +2302,21 @@ function delDoc(){
 }
 
 /* =========================================================== Démarrage */
+/* Mise à jour en ligne mais ancienne page encore en mémoire (cache du navigateur ou de l'appli écran d'accueil) : on recharge */
+function checkUpdate(){
+  if (location.protocol==='file:') return;
+  fetch(location.pathname+'?maj='+Date.now(), {cache:'no-store'}).then(function(r){ return r.ok?r.text():''; }).then(function(t){
+    var m=t.match(/var APP_VERSION='([^']+)'/);
+    if (m && m[1]!==APP_VERSION){
+      if (SAVE.dirty){ saveAll(); }
+      toast('Nouvelle version de l’appli ('+m[1]+') : rechargement…', 2500);
+      setTimeout(function(){ location.replace(location.pathname+'?v='+encodeURIComponent(m[1])); }, SAVE.dirty?4000:1500);
+    }
+  }).catch(function(){});
+}
+document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='visible' && DATA && !(typeof IMP!=='undefined' && IMP.running)) checkUpdate(); });
 function loadApp(){
+  setTimeout(checkUpdate, 3000);
   api('getData').then(function(d){ DATA=d; fillLists(); VIEW='home'; render();
     if (!d.settings.onboarded){ VIEW='welcome'; render(); }
     if (IS_GAS) api('saveState').then(function(st){
