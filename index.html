@@ -11,11 +11,11 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Carnet de vol">
 <script src="config.js"></script>
-<script src="engine.js?v=201226b"></script>
-<script src="drive.js?v=201226b"></script>
-<script src="hdv.js?v=201226b"></script>
-<script src="grid.js?v=201226b"></script>
-<script src="docreader.js?v=201226b"></script>
+<script src="engine.js?v=221226a"></script>
+<script src="drive.js?v=221226a"></script>
+<script src="hdv.js?v=221226a"></script>
+<script src="grid.js?v=221226a"></script>
+<script src="docreader.js?v=221226a"></script>
 <style>
 :root{
   --leather:#13233d; --leather2:#1d3354; --gold:#e2a052; --gold2:#f6d8b0;
@@ -307,7 +307,7 @@ var AI_ON = CONFIG.ai === true;
 /* Lecture des pages manuscrites : relais Cloud Vision plafonné (gratuit), adresse dans config.js (visionRelay). */
 var RELAY = (CONFIG.visionRelay && /^https:\/\//.test(CONFIG.visionRelay)) ? CONFIG.visionRelay : '';
 var DEMO = !CONFIG.clientId || /COLLE|XXXX/i.test(CONFIG.clientId);
-var APP_VERSION='20 déc. B';   /* affichée dans ⚙ Réglages, en bas : permet de vérifier que la dernière mise à jour est bien en ligne */
+var APP_VERSION='22 déc. A';   /* affichée dans ⚙ Réglages, en bas : permet de vérifier que la dernière mise à jour est bien en ligne */
 var IS_GAS = !DEMO;   /* « vrai » stockage (Drive de l'utilisateur) ; le nom est hérité de la version Apps Script */
 var DEMO_SEED_REPORTS = [];
 var mem = null;
@@ -428,22 +428,27 @@ function typeKey(t){ return String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'')
 function cs25Map(){ return (DATA.settings&&DATA.settings.cs25)||{}; }
 function isCS25(t){ var k=typeKey(normType_(t)), o=cs25Map(); if (Object.prototype.hasOwnProperty.call(o,k)) return !!o[k]; return CS25_RX.test(k); }
 function numKey(s){ return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
-/* Flotte : numéro d'avion (P45, 129…) → immatriculation, type, catégorie. Apprise à chaque vol enregistré, modifiable dans Totaux par type. */
+/* Flotte : numéro d'avion (P45, 129…) → immatriculation, type, catégorie. Apprise à chaque vol enregistré, modifiable dans Totaux par type.
+   Un avion = numéro + TYPE : le n° 51 d'un TB30 et le n° 51 d'un Alphajet sont deux avions différents (immatriculations différentes). */
+function fleetKey(num, type){ return numKey(num)+'|'+typeKey(normType_(type||'')); }
 function fleet(){
   var L=((DATA.settings&&DATA.settings.fleet)||[]).slice(), seen={};
-  L.forEach(function(x){ seen[numKey(x.num)]=1; });
+  L.forEach(function(x){ seen[fleetKey(x.num, x.type)]=1; });
   DATA.flights.slice().sort(function(a,b){ return (b.date||'')<(a.date||'')?-1:1; }).forEach(function(f){
-    var k=numKey(f.acNum); if (!k || seen[k] || !f.reg) return; seen[k]=1; L.push({num:f.acNum, reg:f.reg, type:f.type||'', cat:f.cat||'', auto:1});
+    var k=fleetKey(f.acNum, f.type); if (!numKey(f.acNum) || seen[k] || !f.reg) return; seen[k]=1; L.push({num:f.acNum, reg:f.reg, type:f.type||'', cat:f.cat||'', auto:1});
   });
   return L;
 }
-function fleetFind(v){
-  var k=numKey(v); if (!k) return null; var L=fleet();
-  var hit=L.filter(function(x){ return numKey(x.num)===k; }); if (hit.length) return hit[0];
-  var d=k.replace(/^[A-Z]+/,''); if (!/^\d+$/.test(d)) return null;
-  hit=L.filter(function(x){ return numKey(x.num).replace(/^[A-Z]+/,'')===d; });
-  return hit.length===1 ? hit[0] : null;
+/* type = type d'avion déjà saisi dans le formulaire (facultatif). Avec un type : seul un avion de CE type peut répondre.
+   Sans type : on ne remplit que si le numéro ne désigne qu'un seul avion (sinon c'est ambigu → null). */
+function fleetMatches(v, type){
+  var k=numKey(v); if (!k) return []; var L=fleet(), tk=typeKey(normType_(type||''));
+  var ofType=function(h){ return tk ? h.filter(function(x){ return typeKey(normType_(x.type||''))===tk; }) : h; };
+  var hit=ofType(L.filter(function(x){ return numKey(x.num)===k; })); if (hit.length) return hit;
+  var d=k.replace(/^[A-Z]+/,''); if (!/^\d+$/.test(d)) return [];
+  return ofType(L.filter(function(x){ return numKey(x.num).replace(/^[A-Z]+/,'')===d; }));
 }
+function fleetFind(v, type){ var h=fleetMatches(v, type); return h.length===1 ? h[0] : null; }
 function since(days){
   var d=new Date(); d.setDate(d.getDate()-days);
   var lim=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -816,7 +821,7 @@ function saveFleet(){
   var L=[], seen={};
   document.querySelectorAll('#fleetTab tr').forEach(function(tr,i){ if (!i) return; var o={};
     tr.querySelectorAll('input').forEach(function(inp){ o[inp.getAttribute('data-k')]=inp.value.trim().toUpperCase(); });
-    var k=numKey(o.num); if (!k || seen[k]) return; seen[k]=1; if (o.cat && ['SE','ME','MP'].indexOf(o.cat)<0) o.cat=''; L.push(o); });
+    var k=fleetKey(o.num, o.type); if (!numKey(o.num) || seen[k]) return; seen[k]=1; if (o.cat && ['SE','ME','MP'].indexOf(o.cat)<0) o.cat=''; L.push(o); });
   api('saveSettings', {fleet:L}).then(function(d){ DATA=d; toast('Flotte enregistrée ✓ ('+L.length+' avion'+(L.length>1?'s':'')+')'); renderTypes(); }).catch(err);
 }
 function bindCs25(){
@@ -1133,7 +1138,9 @@ function bindForm(){
     el.addEventListener('blur', function(){ var v=parseDur(el.value); if(!isNaN(v)) el.value=hmb(v); });
   });
   var applyFleet=function(v, from){
-    var x=fleetFind(v), hint=$('acHint'); if (!hint) return false;
+    var curType=$('type')?$('type').value.trim():'', hint=$('acHint'); if (!hint) return false;
+    var x=fleetFind(v, curType);
+    if (!x && curType && from!=='type'){ var any=fleetMatches(v, ''); if (any.length===1 && !typeKey(normType_(any[0].type||''))) x=any[0]; }
     if (x){
       $('acNum').value=String(x.num).toUpperCase();
       $('reg').value=x.reg||''; if (x.type) $('type').value=x.type;
@@ -1141,12 +1148,18 @@ function bindForm(){
       hint.innerHTML='✓ <b>'+esc(String(x.num).toUpperCase())+'</b> → '+esc(x.reg)+(x.type?' · '+esc(x.type):'')+' <span style="opacity:.7">(ta flotte)</span>';
       return true;
     }
-    if (from==='num' && numKey(v)) hint.innerHTML='Avion <b>'+esc(v.toUpperCase())+'</b> pas encore connu : complète son immatriculation et son type, l\'appli s\'en souviendra.';
+    var other=fleetMatches(v, '');
+    /* l'immatriculation affichée appartient au même numéro sur un AUTRE type : ce n'est pas cet avion → on l'efface */
+    var rgEl=$('reg'); if ((curType || other.length>1) && rgEl && rgEl.value && other.some(function(o){ return o.reg===rgEl.value.trim().toUpperCase(); })) rgEl.value='';
+    if (!curType && other.length>1) { hint.innerHTML='Le n° <b>'+esc(v.toUpperCase())+'</b> existe sur plusieurs types ('+other.map(function(o){ return esc(o.type||'?')+' → '+esc(o.reg); }).join(', ')+') : choisis d\'abord le type d\'avion.'; return false; }
+    if ((from==='num' || from==='type') && numKey(v)) hint.innerHTML='Avion <b>'+esc(v.toUpperCase())+'</b>'+(curType?' sur <b>'+esc(curType.toUpperCase())+'</b>':'')+' pas encore connu : complète son immatriculation'+(curType?'':' et son type')+', l\'appli s\'en souviendra.';
     return false;
   };
-  var an=$('acNum'); if (an){ an.addEventListener('change', function(){ applyFleet(an.value,'num'); }); an.addEventListener('input', function(){ if (fleetFind(an.value) && numKey(an.value).length>=2) applyFleet(an.value,'num'); }); }
+  var an=$('acNum'); if (an){ an.addEventListener('change', function(){ applyFleet(an.value,'num'); }); an.addEventListener('input', function(){ if (fleetFind(an.value, $('type')?$('type').value:'') && numKey(an.value).length>=2) applyFleet(an.value,'num'); }); }
   var rg=$('reg'); if (rg) rg.addEventListener('change', function(){ if (/^[A-Z]{0,3}\s?-?\s?\d{1,4}$/i.test(rg.value.trim())) applyFleet(rg.value,'reg'); });
   var ty=$('type'); if (ty) ty.addEventListener('change', function(){
+    /* type changé : le même numéro peut désigner un autre avion (autre immatriculation) */
+    if (an && numKey(an.value)) applyFleet(an.value,'type');
     var c=catForType(ty.value); if (c){ EDIT.cat=c; document.querySelectorAll('[data-seg="cat"] button').forEach(function(x){ x.classList.toggle('on', x.getAttribute('data-val')===c); }); }
   });
   $('saveBtn').addEventListener('click', submit);
@@ -1179,8 +1192,8 @@ function submit(){
   /* la flotte retient le numéro → immatriculation / type / catégorie */
   var learn=null;
   if (out.acNum && out.reg && e.kind!=='SIM'){
-    var fl=((DATA.settings&&DATA.settings.fleet)||[]).slice(), k=numKey(out.acNum), i=-1;
-    fl.forEach(function(x,j){ if (numKey(x.num)===k) i=j; });
+    var fl=((DATA.settings&&DATA.settings.fleet)||[]).slice(), k=fleetKey(out.acNum, out.type), i=-1;
+    fl.forEach(function(x,j){ if (fleetKey(x.num, x.type)===k) i=j; });
     var ent={num:out.acNum, reg:out.reg, type:out.type, cat:out.cat};
     if (i<0) { fl.push(ent); learn=fl; } else if (fl[i].reg!==ent.reg || fl[i].type!==ent.type || fl[i].cat!==ent.cat) { fl[i]=ent; learn=fl; }
   }
